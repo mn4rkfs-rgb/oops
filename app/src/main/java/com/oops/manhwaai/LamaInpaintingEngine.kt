@@ -13,7 +13,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.tasks.await
+import com.google.android.gms.tasks.Tasks
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -217,12 +217,12 @@ suspend fun recognizeTextBoxes(context: Context, uri: Uri): List<Rect> = withCon
         val input = com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, 0)
         val latin = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
         val latinBoxes = try {
-            val result = kotlinx.coroutines.tasks.await(latin.process(input))
+            val result = Tasks.await(latin.process(input))
             result.textBlocks.flatMap { block -> block.lines.mapNotNull { it.boundingBox } }
         } finally { latin.close() }
         val korean = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions.Builder().build())
         val koreanBoxes = try {
-            val result = kotlinx.coroutines.tasks.await(korean.process(input))
+            val result = Tasks.await(korean.process(input))
             result.textBlocks.flatMap { block -> block.lines.mapNotNull { it.boundingBox } }
         } finally { korean.close() }
         (latinBoxes + koreanBoxes).distinctBy { "${it.left}:${it.top}:${it.right}:${it.bottom}" }
