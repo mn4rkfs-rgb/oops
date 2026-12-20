@@ -146,7 +146,6 @@ fun EditorScreen(uri: Uri, onBack: () -> Unit) {
             textSize = textSize * (out.width / 360f).coerceAtLeast(1f)
             textAlign = android.graphics.Paint.Align.CENTER
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-            textDirection = android.graphics.Paint.TEXT_DIRECTION_RTL
         }
         val lineH = p.textSize * 1.2f
         val boxH = (lineH * lines.size + p.textSize * 1.2f).coerceAtLeast(p.textSize * 2.5f)
@@ -184,6 +183,7 @@ fun EditorScreen(uri: Uri, onBack: () -> Unit) {
         val current = bitmap
         if (current != null) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val containerWidth = maxWidth
                 val imageHeight = maxWidth * current.height.toFloat() / current.width.toFloat()
                 Box(
                     Modifier.fillMaxWidth().height(imageHeight)
@@ -209,8 +209,8 @@ fun EditorScreen(uri: Uri, onBack: () -> Unit) {
                     Image(current.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                     if (tool == "move" && arabic.isNotBlank()) {
                         val bubbleShape = if (bubble == "صندوق") RoundedCornerShape(8.dp) else RoundedCornerShape(50)
-                        Box(Modifier.align(Alignment.TopStart).offset(x = maxWidth * textX - maxWidth * bubbleWidth / 2, y = imageHeight * textY - 32.dp)
-                            .width(maxWidth * bubbleWidth).background(if (bubble == "شفافة") Color.Transparent else Color.White, bubbleShape).border(1.dp, Color(0xFF9B78D4), bubbleShape).padding(8.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.align(Alignment.TopStart).offset(x = containerWidth * textX - containerWidth * bubbleWidth / 2, y = imageHeight * textY - 32.dp)
+                            .width(containerWidth * bubbleWidth).background(if (bubble == "شفافة") Color.Transparent else Color.White, bubbleShape).border(1.dp, Color(0xFF9B78D4), bubbleShape).padding(8.dp), contentAlignment = Alignment.Center) {
                             Text(arabic, color = Color.Black, fontSize = (textSize * 0.65f).sp, fontWeight = FontWeight.Bold, maxLines = 5)
                         }
                     }
