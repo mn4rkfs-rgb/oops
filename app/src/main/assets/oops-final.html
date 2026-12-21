@@ -520,12 +520,17 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
       }
       if(!groups.length){toast('No free chapter pages were found');return}
       if(target==='folder'){
-        ch[ci].pages.push(...groups.flatMap(g=>g.pages));ch[ci].pages.sort(nat);folder();
+        // A URL range contains chapter groups, so preserve each chapter as a
+        // separate chapter in the current series instead of flattening pages
+        // into the currently open chapter.
+        ch.push(...groups);chap();go('chap');
       }else{
         const folderName=u.split('/').filter(Boolean).slice(-1)[0]||'Imported manhwa';
         series.push({name:folderName,ch:groups});home();
       }
-      shut();scheduleSave();toast('Imported '+groups.length+' chapters');
+      shut();scheduleSave();
+      const pageCount=groups.reduce((sum,g)=>sum+g.pages.length,0);
+      toast('Imported '+groups.length+' chapters · '+pageCount+' pages');
     }catch(err){console.error(err);toast('Could not save extracted pages')}
   };
   $('#go').disabled=true;$('#go').textContent='Fetching…';
