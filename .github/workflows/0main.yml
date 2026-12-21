@@ -22,6 +22,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate embedded WebView JavaScript
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("app/src/main/assets/oops-final.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, flags=re.I | re.S)
+          inline = [script for script in scripts if script.strip()]
+          if not inline:
+              raise SystemExit("No inline application script found")
+          Path("/tmp/oops-ui.js").write_text(inline[-1], encoding="utf-8")
+          PY
+          node --check /tmp/oops-ui.js
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
