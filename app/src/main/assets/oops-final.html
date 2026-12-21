@@ -267,6 +267,9 @@ h1{cursor:pointer}
 .card .dots{width:32px;height:32px;margin:0 -8px 0 0}
 .card .meta{margin:4px 6px 10px;font-size:13px;opacity:.6;display:block}
 .card .pr{margin:0 6px;height:6px}
+#pgs .cf{margin:8px 4px 0}
+#pgs .cf b{font-size:17px;margin:0}
+#pgs .dots{width:36px;height:36px;margin-right:-6px;flex:none}
 @keyframes pop{from{opacity:0;transform:scale(.94)}}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}
 @keyframes fade{from{opacity:0}}
@@ -379,9 +382,9 @@ function folder(sec){
   const c=ch[ci],ps=rev?[...c.pages].reverse():c.pages;
   $('#fname').textContent=c.name.replace('Chapter ','');
   $('#fmeta').textContent=c.pages.length+' Pages';
-  $('#pgs').innerHTML=ps.map(p=>`<div class="pc" data-i="${c.pages.indexOf(p)}" tabindex="0"><div class="th">${p.src?`<img src="${p.src}" alt="">`:'<i></i>'}</div>${p.st?`<span class="bd">${p.st}</span>`:''}<b>${p.n}</b><small>${p.w} × ${p.h}</small></div>`).join('');
+  $('#pgs').innerHTML=ps.map(p=>`<div class="pc" data-i="${c.pages.indexOf(p)}" tabindex="0"><div class="th">${p.src?`<img src="${p.src}" alt="">`:'<i></i>'}</div>${p.st?`<span class="bd">${p.st}</span>`:''}<div class="cf"><div style="min-width:0;flex:1"><b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.n}</b><small>${p.w} × ${p.h}</small></div><button class="dots" data-pm="${c.pages.indexOf(p)}" aria-label="Page menu">${ico('dots',22)}</button></div></div>`).join('');
 }
-$('#pgs').addEventListener('click',e=>{const c=e.target.closest('.pc');if(c){pi=+c.dataset.i;si=0;edit();go('edit')}});
+$('#pgs').addEventListener('click',e=>{const d=e.target.closest('.dots');if(d)return pmenu(+d.dataset.pm,d);const c=e.target.closest('.pc');if(c){pi=+c.dataset.i;si=0;edit();go('edit')}});
 $('#pgs').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
 $('#back1').onclick=()=>{go('home');chap();$('#chap').classList.add('on')};$('#back0').onclick=()=>$('#chap').classList.remove('on');
 $('#chap').addEventListener('pointerdown',e=>{if(e.target.id==='chap')e.target.classList.remove('on')});
@@ -549,6 +552,11 @@ pop(btn,[['ren','Rename'],['img','Change cover'],['del','Delete']],k=>{
 if(k==='ren'){sheet(`<h2>Rename</h2><input id='rn' value='${s.name}'><button class='btn' id='rok'>Save</button>`);$('#rok').onclick=()=>{s.name=$('#rn').value.trim()||s.name;shut();home()}}
 else if(k==='img'){const f=document.createElement('input');f.type='file';f.accept='image/*';f.onchange=()=>{if(f.files[0]){s.cover=URL.createObjectURL(f.files[0]);home()}};f.click()}
 else{sheet(`<h2>Delete ${s.name}?</h2><p style='margin:0;opacity:.65'>This removes the folder with all its chapters and pages.</p><div class='r2' style='display:grid;grid-template-columns:1fr 1fr;gap:10px'><button class='btn o' id='no'>Cancel</button><button class='btn' id='yes'>Delete</button></div>`);$('#no').onclick=shut;$('#yes').onclick=()=>{series.splice(i,1);ch=series[0]?series[0].ch:[];sx=0;shut();home();toast('Folder deleted')}}
+})}
+function pmenu(i,btn){const p=ch[ci].pages[i];
+pop(btn,[['ren','Rename'],['del','Delete']],k=>{
+if(k==='ren'){sheet(`<h2>Rename</h2><input id='rn' value='${p.n}'><button class='btn' id='rok'>Save</button>`);$('#rok').onclick=()=>{p.n=$('#rn').value.trim()||p.n;shut();folder()}}
+else{sheet(`<h2>Delete ${p.n}?</h2><p style='margin:0;opacity:.65'>This removes the page from the chapter.</p><div class='r2' style='display:grid;grid-template-columns:1fr 1fr;gap:10px'><button class='btn o' id='no'>Cancel</button><button class='btn' id='yes'>Delete</button></div>`);$('#no').onclick=shut;$('#yes').onclick=()=>{ch[ci].pages.splice(i,1);shut();folder();toast('Page deleted')}}
 })}
 /* editor tools */
 let tool='edit';
