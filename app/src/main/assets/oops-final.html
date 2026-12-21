@@ -377,7 +377,7 @@ async function restoreWorkspace(){
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveWorkspace()});
 
 let navStack=['home'];
-function showScreen(id){$('.scr').forEach(s=>s.classList.toggle('on',s.id===id))}
+function showScreen(id){document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on',s.id===id))}
 const go=id=>{const current=$('.scr.on')?.id||'home';if(current!==id){navStack.push(id);if(navStack.length>20)navStack.shift()}showScreen(id)};
 function backScreen(){if($('#mask').classList.contains('on')){shut();return true}closePop();if(navStack.length>1){navStack.pop();showScreen(navStack[navStack.length-1]);if(navStack[navStack.length-1]==='chap')chap();if(navStack[navStack.length-1]==='folder')folder();return true}if($('#chap').classList.contains('on')){$('#chap').classList.remove('on');showScreen('home');return true}return false}
 window.__oopsBack=backScreen;
