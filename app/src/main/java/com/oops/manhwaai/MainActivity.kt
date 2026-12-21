@@ -10,6 +10,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 
 class MainActivity : ComponentActivity() {
@@ -85,6 +86,19 @@ class MainActivity : ComponentActivity() {
             loadUrl("file:///android_asset/oops-final.html")
         }
         setContentView(webView)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!::webView.isInitialized) {
+                    finish()
+                    return
+                }
+                webView.evaluateJavascript(
+                    "(function(){return window.__oopsBack ? window.__oopsBack() : false})()"
+                ) { result ->
+                    if (result != "true") finish()
+                }
+            }
+        })
     }
 
     override fun onDestroy() {
