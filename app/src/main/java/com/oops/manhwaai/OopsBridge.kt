@@ -151,6 +151,93 @@ class OopsBridge(
         }
     }
 
+
+    @JavascriptInterface
+    fun fetchRange(indexUrl: String, from: Int, to: Int, callbackId: String) {
+        worker.execute {
+            try {
+                require(from >= 0 && to >= from && to - from <= 80) { "Invalid chapter range (maximum 81 chapters)" }
+                val indexHtml = fetchHtml(indexUrl)
+                if (PublicChapterParser.looksRestricted(indexHtml)) error("This page appears to be restricted or paid")
+                val chapters = PublicChapterParser.parseIndex(indexUrl, indexHtml)
+                    .filter { it.number != null && it.number >= from && it.number <= to }
+                require(chapters.isNotEmpty()) { "No public chapter links found in this page. This site may need a dedicated parser." }
+                val output = JSONArray()
+                chapters.forEach { chapter ->
+                    val html = fetchHtml(chapter.url)
+                    if (PublicChapterParser.looksRestricted(html)) return@forEach
+                    val pages = PublicChapterParser.parsePages(chapter.url, html)
+                    val pageArray = JSONArray()
+                    pages.take(100).forEachIndexed { index, page ->
+                        val bytes = fetchBytes(page.url, chapter.url)
+                        require(bytes.size <= 15 * 1024 * 1024) { "Image is larger than 15 MB" }
+                        val mime = when {
+                            page.url.substringBefore('?').endsWith(".png", true) -> "image/png"
+                            page.url.substringBefore('?').endsWith(".webp", true) -> "image/webp"
+                            else -> "image/jpeg"
+                        }
+                        pageArray.put(JSONObject().apply {
+                            put("name", "Page ${index + 1}")
+                            put("dataUrl", "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
+                        })
+                    }
+                    if (pageArray.length() > 0) output.put(JSONObject().apply {
+                        put("name", chapter.title)
+                        put("pages", pageArray)
+                    })
+                }
+                require(output.length() > 0) { "No readable public page images were found. The site may use scripts or access restrictions." }
+                deliver(callbackId, JSONObject().apply { put("ok", true); put("chapters", output) })
+            } catch (e: Exception) {
+                deliver(callbackId, error(e))
+            }
+        }
+    }
+
+    private fun fetchHtml(address: String): String {
+        val url = java.net.URL(address)
+        require(url.protocol == "https" || url.protocol == "http") { "Only HTTP(S) URLs are supported" }
+        val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 15000
+            readTimeout = 20000
+            setRequestProperty("User-Agent", "oops-Reader/1.0 (public-page retrieval)")
+            setRequestProperty("Accept", "text/html,application/xhtml+xml")
+        }
+        try {
+            require(connection.responseCode in 200..299) { "Website returned HTTP ${connection.responseCode}" }
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally { connection.disconnect() }
+    }
+
+    private fun fetchBytes(address: String, referer: String): ByteArray {
+        val url = java.net.URL(address)
+        require(url.protocol == "https" || url.protocol == "http") { "Unsupported image URL" }
+        val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 15000
+            readTimeout = 25000
+            setRequestProperty("User-Agent", "oops-Reader/1.0")
+            setRequestProperty("Referer", referer)
+        }
+        try {
+            require(connection.responseCode in 200..299) { "Image request failed: HTTP ${connection.responseCode}" }
+            val out = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 15 * 1024 * 1024) { "Image is larger than 15 MB" }
+                    out.write(buffer, 0, count)
+                }
+            }
+            return out.toByteArray()
+        } finally { connection.disconnect() }
+    }
+
     @JavascriptInterface
     fun shutdown() { worker.shutdown() }
 
