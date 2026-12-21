@@ -130,9 +130,10 @@ object LamaInpaintingEngine {
                                 if (sx >= width) continue
                                 val p = y * SIZE + x
                                 if (maskData[p] <= 0f) continue
-                                val r = output[p].roundToInt().coerceIn(0, 255)
-                                val g = output[pixelCount + p].roundToInt().coerceIn(0, 255)
-                                val b = output[2 * pixelCount + p].roundToInt().coerceIn(0, 255)
+                                // The ONNX model operates on normalized RGB floats (0..1), not byte values.
+                                val r = (output[p] * 255f).roundToInt().coerceIn(0, 255)
+                                val g = (output[pixelCount + p] * 255f).roundToInt().coerceIn(0, 255)
+                                val b = (output[2 * pixelCount + p] * 255f).roundToInt().coerceIn(0, 255)
                                 outPixels[sy * width + sx] = AndroidColor.rgb(r, g, b)
                             }
                         }
