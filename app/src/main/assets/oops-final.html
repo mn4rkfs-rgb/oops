@@ -354,6 +354,31 @@ $('#pgs').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
 $('#back1').onclick=()=>{go('home');chap();$('#chap').classList.add('on')};$('#back0').onclick=()=>$('#chap').classList.remove('on');
 $('#chap').addEventListener('pointerdown',e=>{if(e.target.id==='chap')e.target.classList.remove('on')});
 $('#sort').onclick=()=>{rev=!rev;folder();toast(rev?'Newest first':'Reading order')};
+async function renderPageBlob(p){
+  const img=await loadImg(p.src),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;ctx.drawImage(img,0,0);
+  const displayH=Math.min(300*img.naturalHeight/img.naturalWidth,6000),sx=img.naturalWidth/600,sy=img.naturalHeight/displayH;
+  await document.fonts.ready;
+  for(const o of (p.o||[])){
+    const x=o.x*sx,y=o.y*sy,w=o.w*sx,h=o.h*sy;
+    if(o.t!=='transparent'){
+      ctx.fillStyle='#fff';ctx.beginPath();
+      if(o.t==='oval'||o.t==='shout')ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);
+      else if(ctx.roundRect)ctx.roundRect(x,y,w,h,Math.min(18*sx,Math.min(w,h)/8));
+      else ctx.rect(x,y,w,h);
+      ctx.fill();
+    }
+    const font=fonts[o.f]||fonts[0],size=Math.max(8,o.s*sx);
+    ctx.fillStyle=o.c||'#000';ctx.font=(font[2]||400)+' '+size+'px '+font[1];
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.direction='rtl';
+    const maxW=Math.max(10,w-16*sx),words=(o.ar||'').split(/\s+/),lines=[];let line='';
+    for(const word of words){const test=line?line+' '+word:word;if(ctx.measureText(test).width>maxW&&line){lines.push(line);line=word}else line=test}
+    if(line)lines.push(line);
+    const lineH=size*(o.l||1.25),shown=lines.slice(0,Math.max(1,Math.floor((h-8*sy)/lineH))),start=y+h/2-(shown.length-1)*lineH/2;
+    shown.forEach((value,i)=>ctx.fillText(value,x+w/2,start+i*lineH,maxW));
+  }
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG rendering failed')),'image/png'));
+}
 async function exportChapter(){
   try{
     const pages=ch[ci]?.pages||[];if(!pages.length)return toast('No pages to export');
@@ -361,7 +386,7 @@ async function exportChapter(){
     const zip=new JSZip(),folderZip=zip.folder((ch[ci].name||'chapter').replace(/[^\w\u0600-\u06FF-]/g,'_'));
     for(let i=0;i<pages.length;i++){
       const p=pages[i];if(!p.src)continue;
-      const blob=await (await fetch(p.src)).blob();folderZip.file(p.n||String(i+1)+'.png',blob);
+      const blob=await renderPageBlob(p),outName=(p.n||String(i+1)).replace(/\.\w+$/,'')+'.png';folderZip.file(outName,blob);
       if(p.o?.length)folderZip.file((p.n||String(i+1))+'.translation.txt',p.o.map(x=>x.src+'\n'+x.ar).join('\n\n'));
     }
     const base64=await zip.generateAsync({type:'base64',compression:'DEFLATE'});
