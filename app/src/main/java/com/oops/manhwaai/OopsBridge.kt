@@ -163,31 +163,41 @@ class OopsBridge(
                     .filter { it.number != null && it.number >= from && it.number <= to }
                 require(chapters.isNotEmpty()) { "No public chapter links found in this page. This site may need a dedicated parser." }
                 val output = JSONArray()
+                var totalBytes = 0L
+                var rejectedImages = 0
                 chapters.forEach { chapter ->
                     val html = fetchHtml(chapter.url)
                     if (PublicChapterParser.looksRestricted(html)) return@forEach
                     val pages = PublicChapterParser.parsePages(chapter.url, html)
                     val pageArray = JSONArray()
                     pages.take(100).forEachIndexed { index, page ->
-                        val bytes = fetchBytes(page.url, chapter.url)
-                        require(bytes.size <= 15 * 1024 * 1024) { "Image is larger than 15 MB" }
-                        val mime = when {
-                            page.url.substringBefore('?').endsWith(".png", true) -> "image/png"
-                            page.url.substringBefore('?').endsWith(".webp", true) -> "image/webp"
-                            else -> "image/jpeg"
+                        try {
+                            val image = fetchImage(page.url, chapter.url)
+                            totalBytes += image.bytes.size
+                            require(totalBytes <= 80L * 1024 * 1024) { "This range is too large to transfer safely (80 MB limit). Import fewer chapters at a time." }
+                            pageArray.put(JSONObject().apply {
+                                put("name", "Page ${index + 1}")
+                                put("width", image.width)
+                                put("height", image.height)
+                                put("dataUrl", "data:${image.mime};base64," + Base64.encodeToString(image.bytes, Base64.NO_WRAP))
+                            })
+                        } catch (_: Exception) {
+                            rejectedImages++
                         }
-                        pageArray.put(JSONObject().apply {
-                            put("name", "Page ${index + 1}")
-                            put("dataUrl", "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
-                        })
                     }
                     if (pageArray.length() > 0) output.put(JSONObject().apply {
                         put("name", chapter.title)
                         put("pages", pageArray)
+                        put("pageCount", pageArray.length())
                     })
                 }
-                require(output.length() > 0) { "No readable public page images were found. The site may use scripts or access restrictions." }
-                deliver(callbackId, JSONObject().apply { put("ok", true); put("chapters", output) })
+                require(output.length() > 0) { "No valid page images were found. This reader may load pages dynamically or require a site-specific public parser." }
+                deliver(callbackId, JSONObject().apply {
+                    put("ok", true)
+                    put("chapters", output)
+                    put("rejectedImages", rejectedImages)
+                    put("totalBytes", totalBytes)
+                })
             } catch (e: Exception) {
                 deliver(callbackId, error(e))
             }
@@ -210,7 +220,9 @@ class OopsBridge(
         } finally { connection.disconnect() }
     }
 
-    private fun fetchBytes(address: String, referer: String): ByteArray {
+    private data class FetchedImage(val bytes: ByteArray, val mime: String, val width: Int, val height: Int)
+
+    private fun fetchImage(address: String, referer: String): FetchedImage {
         val url = java.net.URL(address)
         require(url.protocol == "https" || url.protocol == "http") { "Unsupported image URL" }
         val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
@@ -219,9 +231,14 @@ class OopsBridge(
             readTimeout = 25000
             setRequestProperty("User-Agent", "oops-Reader/1.0")
             setRequestProperty("Referer", referer)
+            setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
         }
         try {
             require(connection.responseCode in 200..299) { "Image request failed: HTTP ${connection.responseCode}" }
+            val declaredMime = connection.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+            require(declaredMime.startsWith("image/") || declaredMime == "application/octet-stream") {
+                "Reader returned a non-image resource"
+            }
             val out = ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8192)
@@ -234,7 +251,16 @@ class OopsBridge(
                     out.write(buffer, 0, count)
                 }
             }
-            return out.toByteArray()
+            val bytes = out.toByteArray()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Downloaded resource is not a readable image" }
+            val mime = when {
+                bounds.outMimeType != null -> bounds.outMimeType
+                declaredMime.startsWith("image/") -> declaredMime
+                else -> "image/jpeg"
+            }
+            return FetchedImage(bytes, mime, bounds.outWidth, bounds.outHeight)
         } finally { connection.disconnect() }
     }
 
