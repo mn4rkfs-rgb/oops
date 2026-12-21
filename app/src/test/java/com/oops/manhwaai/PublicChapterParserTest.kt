@@ -24,6 +24,26 @@ class PublicChapterParserTest {
         assertEquals(listOf(0, 1), pages.map { it.order })
     }
 
+    @Test fun readsSrcsetAndPublicImageManifestWithoutPlaceholders() {
+        val html = """<picture><source srcset="/pages/a.webp 1x, /pages/b.webp 2x"></picture><script>window.pages=["https://cdn.example/chapter/p01.jpg","https://cdn.example/chapter/p02.jpg"];</script><img src="/assets/blank.gif"><img data-page-url="/pages/p03.png">"""
+        val pages = PublicChapterParser.parsePages("https://reader.example/chapter/8", html)
+        assertEquals(
+            listOf(
+                "https://reader.example/pages/a.webp",
+                "https://reader.example/pages/b.webp",
+                "https://cdn.example/chapter/p01.jpg",
+                "https://cdn.example/chapter/p02.jpg",
+                "https://reader.example/pages/p03.png"
+            ),
+            pages.map { it.url }
+        )
+    }
+
+    @Test fun ignoresNonImageAndPlaceholderCandidates() {
+        val html = """<img src="/assets/blank.gif"><img src="javascript:void(0)"><img src="data:image/png;base64,AA">"""
+        assertTrue(PublicChapterParser.parsePages("https://reader.example/chapter/1", html).isEmpty())
+    }
+
     @Test fun paidChapterTextIsDetected() {
         assertTrue(PublicChapterParser.looksRestricted("<h1>Subscribe to read</h1>"))
         assertFalse(PublicChapterParser.looksRestricted("<h1>Chapter 4</h1><p>Free chapter</p>"))
