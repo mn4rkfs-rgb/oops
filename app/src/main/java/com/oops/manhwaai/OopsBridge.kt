@@ -21,6 +21,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONTokener
 
 /**
  * Native image/OCR bridge for the approved WebView UI.
@@ -28,9 +32,119 @@ import java.util.concurrent.Executors
  */
 class OopsBridge(
     private val context: Context,
-    private val webView: WebView
+    private val webView: WebView,
+    private val readerWebView: WebView
 ) {
     private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var readerLoadLatch: CountDownLatch? = null
+
+    fun onReaderPageFinished() {
+        readerLoadLatch?.countDown()
+    }
+
+    private data class ReaderSnapshot(
+        val imageUrls: List<String>,
+        val anchors: List<Pair<String, String>>,
+        val bodyText: String
+    )
+
+    private fun evaluateReader(script: String): String {
+        val latch = CountDownLatch(1)
+        val result = AtomicReference<String?>(null)
+        readerWebView.post {
+            readerWebView.evaluateJavascript(script) { value ->
+                result.set(value)
+                latch.countDown()
+            }
+        }
+        check(latch.await(20, TimeUnit.SECONDS)) { "Reader page script timed out" }
+        val raw = result.get() ?: error("Reader page returned no data")
+        return runCatching { JSONTokener(raw).nextValue() as? String ?: raw }.getOrDefault(raw)
+    }
+
+    private fun snapshotReaderPage(address: String): ReaderSnapshot {
+        val loaded = CountDownLatch(1)
+        readerLoadLatch = loaded
+        readerWebView.post {
+            readerWebView.stopLoading()
+            readerWebView.loadUrl(address)
+        }
+        check(loaded.await(45, TimeUnit.SECONDS)) { "Reader page did not finish loading in time" }
+
+        val imageUrls = LinkedHashSet<String>()
+        val anchors = LinkedHashMap<String, String>()
+        var bodyText = ""
+        var stableAtBottom = 0
+        var lastHeight = -1
+
+        repeat(120) {
+            val raw = evaluateReader(
+                """(function(){
+                    const root=document.scrollingElement||document.documentElement;
+                    const images=Array.from(document.querySelectorAll('img')).map(i=>({
+                      url:i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-original')||i.getAttribute('data-lazy-src')||'',
+                      w:i.naturalWidth||i.width||0,h:i.naturalHeight||i.height||0
+                    })).filter(x=>x.url&&x.w>=80&&x.h>=80);
+                    const links=Array.from(document.querySelectorAll('a[href]')).map(a=>({
+                      url:a.href||'',text:(a.innerText||a.textContent||'').trim()
+                    })).filter(x=>x.url);
+                    return JSON.stringify({
+                      height:Math.max(root.scrollHeight,document.body?document.body.scrollHeight:0),
+                      top:root.scrollTop,viewport:window.innerHeight,
+                      images:images,links:links,text:document.body?document.body.innerText:''
+                    });
+                })()"""
+            )
+            val snapshot = JSONObject(raw)
+            bodyText = snapshot.optString("text", bodyText)
+            val imageArray = snapshot.optJSONArray("images") ?: JSONArray()
+            for (i in 0 until imageArray.length()) {
+                val url = imageArray.optJSONObject(i)?.optString("url").orEmpty()
+                if (url.startsWith("http://") || url.startsWith("https://")) imageUrls.add(url)
+            }
+            val linkArray = snapshot.optJSONArray("links") ?: JSONArray()
+            for (i in 0 until linkArray.length()) {
+                val link = linkArray.optJSONObject(i) ?: continue
+                val url = link.optString("url")
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    anchors.putIfAbsent(url, link.optString("text"))
+                }
+            }
+
+            val height = snapshot.optInt("height", 0)
+            val top = snapshot.optInt("top", 0)
+            val viewport = snapshot.optInt("viewport", 0).coerceAtLeast(1)
+            if (top + viewport >= height - 8 && height == lastHeight) stableAtBottom++ else stableAtBottom = 0
+            lastHeight = height
+            if (stableAtBottom >= 3) return@repeat
+            evaluateReader(
+                """(function(){
+                  const root=document.scrollingElement||document.documentElement;
+                  root.scrollTop=Math.min(root.scrollHeight,root.scrollTop+Math.max(window.innerHeight*.85,500));
+                  document.querySelectorAll('*').forEach(e=>{
+                    if(e.clientHeight>80&&e.scrollHeight>e.clientHeight+120){
+                      const s=getComputedStyle(e);
+                      if(s.overflowY==='auto'||s.overflowY==='scroll') e.scrollTop=Math.min(e.scrollHeight,e.scrollTop+Math.max(e.clientHeight*.8,400));
+                    }
+                  });
+                  window.dispatchEvent(new Event('scroll'));
+                  return true;
+                })()"""
+            )
+            Thread.sleep(320)
+        }
+        readerLoadLatch = null
+        return ReaderSnapshot(imageUrls.toList(), anchors.map { it.key to it.value }, bodyText)
+    }
+
+    private fun anchorsAsHtml(anchors: List<Pair<String, String>>): String {
+        fun esc(value: String) = value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+        return buildString {
+            append("<html><body>")
+            anchors.forEach { (url, label) -> append("<a href=\"").append(esc(url)).append("\">").append(esc(label)).append("</a>") }
+            append("</body></html>")
+        }
+    }
 
     @JavascriptInterface
     fun recognize(dataUrl: String, callbackId: String) {
@@ -159,22 +273,58 @@ class OopsBridge(
                 require(from >= 0 && to >= from && to - from <= 80) { "Invalid chapter range (maximum 81 chapters)" }
                 val indexHtml = fetchHtml(indexUrl)
                 if (PublicChapterParser.looksRestricted(indexHtml)) error("This page appears to be restricted or paid")
-                val chapters = PublicChapterParser.parseIndex(indexUrl, indexHtml)
+
+                // Use a real WebView render as well as the raw HTML. Many readers create
+                // their chapter list and page images only after their JavaScript runs.
+                val renderedIndex = snapshotReaderPage(indexUrl)
+                if (PublicChapterParser.looksRestricted(renderedIndex.bodyText)) {
+                    error("This page appears to be restricted or paid")
+                }
+                val staticChapters = PublicChapterParser.parseIndex(indexUrl, indexHtml)
+                val renderedChapters = PublicChapterParser.parseIndex(indexUrl, anchorsAsHtml(renderedIndex.anchors))
+                val chapters = (staticChapters + renderedChapters)
+                    .distinctBy { it.url }
                     .filter { it.number != null && it.number >= from && it.number <= to }
-                require(chapters.isNotEmpty()) { "No public chapter links found in this page. This site may need a dedicated parser." }
+                    .sortedWith(compareBy<PublicChapterParser.Chapter> { it.number ?: Double.MAX_VALUE }.thenBy { it.title })
+
+                require(chapters.isNotEmpty()) {
+                    "No public chapter links were found. Check that the page lists free chapters without requiring sign-in."
+                }
+
                 val output = JSONArray()
                 var totalBytes = 0L
                 var rejectedImages = 0
+                var emptyChapters = 0
                 chapters.forEach { chapter ->
-                    val html = fetchHtml(chapter.url)
-                    if (PublicChapterParser.looksRestricted(html)) return@forEach
-                    val pages = PublicChapterParser.parsePages(chapter.url, html)
+                    val rawChapter = runCatching { fetchHtml(chapter.url) }.getOrDefault("")
+                    if (rawChapter.isNotBlank() && PublicChapterParser.looksRestricted(rawChapter)) {
+                        rejectedImages++
+                        return@forEach
+                    }
+                    val rendered = snapshotReaderPage(chapter.url)
+                    if (PublicChapterParser.looksRestricted(rendered.bodyText)) {
+                        rejectedImages++
+                        return@forEach
+                    }
+
+                    val staticPages = if (rawChapter.isNotBlank()) {
+                        PublicChapterParser.parsePages(chapter.url, rawChapter).map { it.url }
+                    } else emptyList()
+                    val candidateUrls = (rendered.imageUrls + staticPages).distinct()
+                        .filterNot { url ->
+                            val lower = url.lowercase()
+                            listOf("logo", "avatar", "icon", "banner", "sprite", "placeholder", "loading", "profile", "cover", "blank", "spacer", "pixel", "tracking")
+                                .any(lower::contains)
+                        }
                     val pageArray = JSONArray()
-                    pages.take(100).forEachIndexed { index, page ->
+                    candidateUrls.take(250).forEachIndexed { index, imageUrl ->
                         try {
-                            val image = fetchImage(page.url, chapter.url)
+                            val image = fetchImage(imageUrl, chapter.url)
+                            require(image.width >= 80 && image.height >= 80) { "Image is too small to be a comic page" }
                             totalBytes += image.bytes.size
-                            require(totalBytes <= 80L * 1024 * 1024) { "This range is too large to transfer safely (80 MB limit). Import fewer chapters at a time." }
+                            require(totalBytes <= 80L * 1024 * 1024) {
+                                "Import reached the 80 MB safety limit. Import fewer chapters at a time."
+                            }
                             pageArray.put(JSONObject().apply {
                                 put("name", "Page ${index + 1}")
                                 put("width", image.width)
@@ -185,17 +335,25 @@ class OopsBridge(
                             rejectedImages++
                         }
                     }
-                    if (pageArray.length() > 0) output.put(JSONObject().apply {
-                        put("name", chapter.title)
-                        put("pages", pageArray)
-                        put("pageCount", pageArray.length())
-                    })
+                    if (candidateUrls.size > 250) {
+                        error("A chapter contains more than 250 image candidates. Split the import into smaller parts.")
+                    }
+                    if (pageArray.length() > 0) {
+                        output.put(JSONObject().apply {
+                            put("name", chapter.title)
+                            put("pages", pageArray)
+                            put("pageCount", pageArray.length())
+                        })
+                    } else emptyChapters++
                 }
-                require(output.length() > 0) { "No valid page images were found. This reader may load pages dynamically or require a site-specific public parser." }
+                require(output.length() > 0) {
+                    "No readable chapter pages were found. The site may require access that this app does not provide."
+                }
                 deliver(callbackId, JSONObject().apply {
                     put("ok", true)
                     put("chapters", output)
                     put("rejectedImages", rejectedImages)
+                    put("emptyChapters", emptyChapters)
                     put("totalBytes", totalBytes)
                 })
             } catch (e: Exception) {
