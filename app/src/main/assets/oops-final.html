@@ -424,7 +424,7 @@ function folder(sec){
 $('#pgs').addEventListener('click',e=>{const d=e.target.closest('.dots');if(d)return pmenu(+d.dataset.pm,d);const c=e.target.closest('.pc');if(c){pi=+c.dataset.i;si=0;edit();go('edit')}});
 $('#pgs').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
 $('#back1').onclick=()=>backScreen();$('#back0').onclick=()=>backScreen();
-$('#chap').addEventListener('pointerdown',e=>{if(e.target.id==='chap')e.target.classList.remove('on')});
+$('#chap').addEventListener('pointerdown',e=>{if(e.target.id==='chap')backScreen()});
 $('#sort').onclick=()=>{rev=!rev;folder();toast(rev?'Newest first':'Reading order')};
 $('#exp').onclick=()=>toast('Export is not connected yet');
 function run(){
@@ -583,7 +583,7 @@ $('#cmp').onclick=()=>{cmp=!cmp;$('#ba').value=cmp?0:100;$('#ba').dispatchEvent(
 $('#gd').onclick=()=>{$('#pg').classList.toggle('gr');$('#gd').classList.toggle('act')};
 $('#af').addEventListener('pointerdown',e=>{if(!e.target.closest('.tx'))return;if(locked)e.stopPropagation();else setTool('edit')},true);
 $('h1').addEventListener('click',()=>$('#cfg').click());
-$('#delf').onclick=()=>{const s=series[sx];sheet(`<h2>Delete ${s.name}?</h2><p style='margin:0;opacity:.65'>This removes the folder with all its chapters and pages.</p><div class='r2' style='display:grid;grid-template-columns:1fr 1fr;gap:10px'><button class='btn o' id='no'>Cancel</button><button class='btn' id='yes'>Delete</button></div>`);$('#no').onclick=shut;$('#yes').onclick=()=>{series.splice(sx,1);ch=series[0]?series[0].ch:[];sx=0;shut();$('#chap').classList.remove('on');home();toast('Folder deleted')}};
+$('#delf').onclick=()=>{const s=series[sx];sheet(`<h2>Delete ${s.name}?</h2><p style='margin:0;opacity:.65'>This removes the folder with all its chapters and pages.</p><div class='r2' style='display:grid;grid-template-columns:1fr 1fr;gap:10px'><button class='btn o' id='no'>Cancel</button><button class='btn' id='yes'>Delete</button></div>`);$('#no').onclick=shut;$('#yes').onclick=()=>{series.splice(sx,1);ch=series[0]?series[0].ch:[];sx=0;shut();navStack=['home'];showScreen('home');home();toast('Folder deleted')}};
 function smenu(i,btn){const s=series[i];
 pop(btn,[['ren','Rename'],['img','Change cover'],['del','Delete']],k=>{
 if(k==='ren'){sheet(`<h2>Rename</h2><input id='rn' value='${s.name}'><button class='btn' id='rok'>Save</button>`);$('#rok').onclick=()=>{s.name=$('#rn').value.trim()||s.name;shut();home()}}
