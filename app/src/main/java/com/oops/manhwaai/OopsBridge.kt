@@ -1,0 +1,149 @@
+package com.oops.manhwaai
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+
+/**
+ * Native image/OCR bridge for the approved WebView UI.
+ * All expensive work is performed off the WebView/UI thread.
+ */
+class OopsBridge(
+    private val context: Context,
+    private val webView: WebView
+) {
+    private val worker = Executors.newSingleThreadExecutor()
+
+    @JavascriptInterface
+    fun recognize(dataUrl: String, callbackId: String) {
+        worker.execute {
+            try {
+                val bitmap = decode(dataUrl)
+                val input = InputImage.fromBitmap(bitmap, 0)
+                val latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                val korean = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+                val results = JSONArray()
+                try {
+                    val a = Tasks.await(latin.process(input))
+                    val b = Tasks.await(korean.process(input))
+                    val seen = HashSet<String>()
+                    (a.textBlocks.flatMap { it.lines } + b.textBlocks.flatMap { it.lines }).forEach { line ->
+                        val box = line.boundingBox ?: return@forEach
+                        val key = "${box.left}:${box.top}:${box.right}:${box.bottom}"
+                        if (line.text.isNotBlank() && seen.add(key)) {
+                            results.put(JSONObject().apply {
+                                put("text", line.text)
+                                put("left", box.left.coerceAtLeast(0))
+                                put("top", box.top.coerceAtLeast(0))
+                                put("right", box.right.coerceAtMost(bitmap.width))
+                                put("bottom", box.bottom.coerceAtMost(bitmap.height))
+                            })
+                        }
+                    }
+                } finally {
+                    latin.close()
+                    korean.close()
+                }
+                val payload = JSONObject().apply {
+                    put("ok", true); put("width", bitmap.width); put("height", bitmap.height); put("items", results)
+                }
+                bitmap.recycle()
+                deliver(callbackId, payload)
+            } catch (e: Exception) {
+                deliver(callbackId, error(e))
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun translate(text: String, callbackId: String) {
+        worker.execute {
+            var translator: com.google.mlkit.nl.translate.Translator? = null
+            try {
+                val source = if (text.any { it in '\uAC00'..'\uD7A3' }) TranslateLanguage.KOREAN else TranslateLanguage.ENGLISH
+                val options = TranslatorOptions.Builder()
+                    .setSourceLanguage(source)
+                    .setTargetLanguage(TranslateLanguage.ARABIC)
+                    .build()
+                translator = Translation.getClient(options)
+                Tasks.await(translator.downloadModelIfNeeded())
+                val translated = Tasks.await(translator.translate(text))
+                deliver(callbackId, JSONObject().apply { put("ok", true); put("text", translated) })
+            } catch (e: Exception) {
+                deliver(callbackId, error(e))
+            } finally {
+                translator?.close()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun clean(dataUrl: String, rectanglesJson: String, callbackId: String) {
+        worker.execute {
+            try {
+                val source = decode(dataUrl)
+                val array = JSONArray(rectanglesJson)
+                val rectangles = (0 until array.length()).map { index ->
+                    val item = array.getJSONObject(index)
+                    Rect(item.getInt("left"), item.getInt("top"), item.getInt("right"), item.getInt("bottom"))
+                }
+                require(rectangles.isNotEmpty()) { "لم يتم تحديد مناطق نص للتنظيف" }
+                val cleaned = runBlocking {
+                    LamaInpaintingEngine.inpaint(context, source, rectangles, emptyList(), 0.018f)
+                }
+                val output = ByteArrayOutputStream()
+                cleaned.compress(Bitmap.CompressFormat.PNG, 100, output)
+                val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                deliver(callbackId, JSONObject().apply {
+                    put("ok", true); put("dataUrl", "data:image/png;base64,$encoded")
+                })
+                source.recycle()
+                cleaned.recycle()
+            } catch (e: Exception) {
+                deliver(callbackId, error(e))
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun shutdown() { worker.shutdown() }
+
+    private fun decode(dataUrl: String): Bitmap {
+        val comma = dataUrl.indexOf(',')
+        val raw = if (comma >= 0) dataUrl.substring(comma + 1) else dataUrl
+        val bytes = Base64.decode(raw, Base64.DEFAULT)
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("تعذر قراءة الصورة")
+    }
+
+    private fun error(e: Exception) = JSONObject().apply {
+        put("ok", false)
+        put("error", e.localizedMessage ?: e.javaClass.simpleName)
+    }
+
+    private fun deliver(callbackId: String, payload: JSONObject) {
+        val safeId = JSONObject.quote(callbackId)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.__oopsResult && window.__oopsResult($safeId, $payload)",
+                null
+            )
+        }
+    }
+}
