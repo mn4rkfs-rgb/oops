@@ -510,11 +510,21 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
     if(!result.ok){toast(result.error||'Could not extract this site');return}
     try{
       const groups=[];
+      let rejected=Number(result.rejectedImages)||0;
       for(const item of result.chapters||[]){
         const pages=[];
         for(const page of item.pages||[]){
-          const blob=await (await fetch(page.dataUrl)).blob();
-          pages.push(pageFrom(blob,page.name||('Page '+(pages.length+1))));
+          try{
+            const blob=await (await fetch(page.dataUrl)).blob();
+            const src=URL.createObjectURL(blob);
+            try{
+              const im=await loadImg(src);
+              if(!im.naturalWidth||!im.naturalHeight)throw new Error('Image has no dimensions');
+              const p=mk(page.name||('Page '+(pages.length+1)),src);
+              p.w=im.naturalWidth;p.h=im.naturalHeight;
+              pages.push(p);
+            }catch(imageError){URL.revokeObjectURL(src);throw imageError}
+          }catch(imageError){rejected++;console.warn('Skipped unreadable extracted page',imageError)}
         }
         if(pages.length)groups.push({name:item.name||('Chapter '+(groups.length+1)),pages});
       }
@@ -530,7 +540,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
       }
       shut();scheduleSave();
       const pageCount=groups.reduce((sum,g)=>sum+g.pages.length,0);
-      toast('Imported '+groups.length+' chapters · '+pageCount+' pages');
+      toast('Imported '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
     }catch(err){console.error(err);toast('Could not save extracted pages')}
   };
   $('#go').disabled=true;$('#go').textContent='Fetching…';
