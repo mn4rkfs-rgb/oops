@@ -1,0 +1,38 @@
+package com.oops.manhwaai
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PublicChapterParserTest {
+    @Test fun chaptersAreSortedNumericallyIncludingDecimals() {
+        val html = """<a href="/series/chapter-10">Chapter 10</a><a href="/series/chapter-2">Chapter 2</a><a href="/series/chapter-10-5">Chapter 10.5</a><a href="/series/chapter-1">Chapter 1</a>"""
+        val chapters = PublicChapterParser.parseIndex("https://reader.example/series", html)
+        assertEquals(listOf("Chapter 1", "Chapter 2", "Chapter 10", "Chapter 10.5"), chapters.map { it.title })
+    }
+
+    @Test fun chapterLinksAreDeduplicatedAndRestrictedLinksIgnored() {
+        val html = """<a href="/series/chapter-1">Chapter 1</a><a href="/series/chapter-1">Chapter 1 duplicate</a><a href="/premium/chapter-2">Chapter 2</a><a href="/login">Login</a>"""
+        val chapters = PublicChapterParser.parseIndex("https://reader.example/series", html)
+        assertEquals(1, chapters.size)
+        assertEquals("https://reader.example/series/chapter-1", chapters.single().url)
+    }
+
+    @Test fun imageCandidatesAreResolvedDeduplicatedAndKeptInDomOrder() {
+        val html = """<img data-src="/pages/02.jpg" src="/blank.gif"><img data-original="https://cdn.example/pages/01.jpg"><img src="/pages/02.jpg"><img src="data:image/gif;base64,AAAA"><img src="/assets/logo.png">"""
+        val pages = PublicChapterParser.parsePages("https://reader.example/chapter/1", html)
+        assertEquals(listOf("https://reader.example/pages/02.jpg", "https://cdn.example/pages/01.jpg"), pages.map { it.url })
+        assertEquals(listOf(0, 1), pages.map { it.order })
+    }
+
+    @Test fun paidChapterTextIsDetected() {
+        assertTrue(PublicChapterParser.looksRestricted("<h1>Subscribe to read</h1>"))
+        assertFalse(PublicChapterParser.looksRestricted("<h1>Chapter 4</h1><p>Free chapter</p>"))
+    }
+
+    @Test fun rejectsNonHttpBaseUrls() {
+        try {
+            PublicChapterParser.parseIndex("file:///etc/passwd", "<a href='/chapter-1'>Chapter 1</a>")
+            fail("Expected validation failure")
+        } catch (_: IllegalArgumentException) { }
+    }
+}
