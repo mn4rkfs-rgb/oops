@@ -497,6 +497,8 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
   const btn=$('#go');btn.disabled=true;btn.textContent='Fetching…';
   try{
     const id=match[1],api='https://api.mangadex.org';
+    let mangaName='MangaDex import';
+    try{const info=await fetch(api+'/manga/'+id);if(info.ok){const md=await info.json();mangaName=md.data?.attributes?.title?.en||Object.values(md.data?.attributes?.title||{})[0]||mangaName}}catch(_){}
     const r=await fetch(api+'/manga/'+id+'/feed?translatedLanguage[]=en&order[chapter]=asc&limit=500&includes[]=scanlation_group');
     if(!r.ok)throw new Error('MangaDex API '+r.status);
     const feed=await r.json(),selected=feed.data.filter(x=>{const n=Number(x.attributes.chapter);return Number.isFinite(n)&&n>=from&&n<=to}).sort((a,b)=>Number(a.attributes.chapter)-Number(b.attributes.chapter));
@@ -504,7 +506,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
     const chapters=[];
     for(const item of selected){
       const at=await fetch(api+'/at-home/server/'+item.id);if(!at.ok)continue;
-      const data=await at.json(),files=data.chapter.dataSaver?.length?data.chapter.dataSaver:data.chapter.data;
+      const data=await at.json(),files=data.chapter.data?.length?data.chapter.data:(data.chapter.dataSaver||[]);
       const pages=[];
       for(let i=0;i<files.length;i++){
         const url=data.baseUrl+'/data/'+data.chapter.hash+'/'+files[i],img=await fetch(url);
@@ -514,7 +516,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
       if(pages.length)chapters.push({name:'Chapter '+item.attributes.chapter,pages});
     }
     if(!chapters.length)throw new Error('MangaDex returned no readable pages');
-    if(target==='new'){series.push({name:chapters[0].name.replace(/ Chapter .*/,'' )||'MangaDex import',ch:chapters});home()}
+    if(target==='new'){series.push({name:mangaName,ch:chapters});home()}
     else{ch.push(...chapters);chap()}
     shut();toast('Imported '+chapters.length+' chapters from MangaDex');
   }catch(e){toast('MangaDex import failed: '+e.message)}
