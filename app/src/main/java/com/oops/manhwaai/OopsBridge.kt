@@ -77,7 +77,7 @@ class OopsBridge(
         var stableAtBottom = 0
         var lastHeight = -1
 
-        repeat(120) {
+        for (iteration in 0 until 120) {
             val raw = evaluateReader(
                 """(function(){
                     const root=document.scrollingElement||document.documentElement;
@@ -116,7 +116,7 @@ class OopsBridge(
             val viewport = snapshot.optInt("viewport", 0).coerceAtLeast(1)
             if (top + viewport >= height - 8 && height == lastHeight) stableAtBottom++ else stableAtBottom = 0
             lastHeight = height
-            if (stableAtBottom >= 3) return@repeat
+            if (stableAtBottom >= 3) break
             evaluateReader(
                 """(function(){
                   const root=document.scrollingElement||document.documentElement;
