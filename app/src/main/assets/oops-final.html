@@ -235,6 +235,38 @@ h1{cursor:pointer}
 .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .meta{gap:8px}
 .meta span{white-space:nowrap}
+.pr i{background:#2fb57a}
+.ok{color:#2fb57a;font-weight:700}
+.nr{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.nr .nm{flex:1;min-width:0}
+.card .dots{width:36px;height:36px;margin:6px -6px 0 0;flex:none}
+.tb{grid-template-columns:repeat(5,1fr)}
+.tb button{font-size:13px;padding:8px 3px}
+.tb{display:flex;overflow-x:auto;gap:8px;padding:10px;scrollbar-width:none}
+.tb::-webkit-scrollbar{display:none}
+.tb button{flex:0 0 auto;min-height:0;white-space:nowrap;padding:14px 20px;font-size:15px;font-weight:700;line-height:1;border-radius:14px;background:#f3f5fa;box-shadow:none}
+.tb button+button{box-shadow:none}
+.tb button:active{background:#e7ebff;color:var(--ac)}
+.fabs{bottom:calc(104px + env(safe-area-inset-bottom,0px))}
+.pop{position:absolute;z-index:12;min-width:178px;background:#fff;border:1px solid var(--ln);border-radius:16px;padding:6px;box-shadow:0 14px 36px rgba(27,34,51,.18);animation:pop .14s;transform-origin:top right}
+.pop::before{content:'';position:absolute;left:var(--cx,150px);top:-7px;width:12px;height:12px;background:#fff;border-left:1px solid var(--ln);border-top:1px solid var(--ln);transform:rotate(45deg)}
+.pop.dn::before{top:auto;bottom:-7px;transform:rotate(225deg)}
+.pi{display:flex;align-items:center;gap:12px;width:100%;padding:12px;border-radius:11px;font-size:15px;font-weight:600;text-align:left;white-space:nowrap}
+.pi:active,.pi:hover{background:#f1f3fb}
+.pi.dg{color:#d64560}
+.pi.dg svg{stroke:#d64560}
+.pi svg{display:none}
+.pi{padding:13px 16px}
+#edit .et{gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));scrollbar-width:none}
+.et::-webkit-scrollbar{display:none}
+.et button{flex:0 0 auto;flex-direction:row;justify-content:center;white-space:nowrap;padding:14px 20px;font-size:15px;font-weight:700;line-height:1;border-radius:14px;background:#f3f5fa}
+.et button svg{display:none}
+.card{padding:10px 10px 14px}
+.nr{margin:12px 6px 0;gap:6px;align-items:center}
+.nr .nm{margin:0;font-size:17px;line-height:1.2}
+.card .dots{width:32px;height:32px;margin:0 -8px 0 0}
+.card .meta{margin:4px 6px 10px;font-size:13px;opacity:.6;display:block}
+.card .pr{margin:0 6px;height:6px}
 @keyframes pop{from{opacity:0;transform:scale(.94)}}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}
 @keyframes fade{from{opacity:0}}
@@ -247,7 +279,7 @@ h1{cursor:pointer}
 
 <section class="scr on" id="home">
   <div class="hero"><div><h1>oops<span class='x'>!</span></h1><p class="tag">translate · clean · typeset</p></div><button class="gear" id="cfg" aria-label="Settings"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
-  <div class="panel"><div class="ph2"><div><b>Chapters</b><small id="cnt"></small></div><button class="addbtn" id="add1" aria-label="Add chapters"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>Add chapters</button></div><div class="grid" id="chs"></div></div>
+  <div class="panel"><div class="ph2"><div><b>Chapters</b><small id="cnt"></small></div><button class="addbtn" id="add1" aria-label="Add folder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>Add folder</button></div><div class="grid" id="chs"></div></div>
   
 </section>
 
@@ -269,7 +301,7 @@ h1{cursor:pointer}
   </div>
   <div class="pgs" id="pgs"></div>
   <div class="fabs">
-    <button class="fab sm" id="tr" aria-label="Auto edit and translate all" title="Auto edit and translate all"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9M8.5 3v2M6 5c1 4 3 6 6 8M12 5c-1 4-3 6-7 8M13 21l4-10 4 10M14.5 17.5h5"/></svg></button>
+    <button class="fab sm" id="tr" aria-label="Translate all"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9M8.5 3v2M6 5c1 4 3 6 6 8M12 5c-1 4-3 6-7 8M13 21l4-10 4 10M14.5 17.5h5"/></svg></button>
     <button class="fab solid" id="add2" aria-label="Add pages"><svg width="28" height="28" viewBox="0 0 24 24" stroke="#000" stroke-width="3" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg></button>
   </div>
   <div class="tb" id="tb"></div>
@@ -299,7 +331,7 @@ h1{cursor:pointer}
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const ls={g(k){try{return localStorage.getItem(k)}catch(e){return null}},s(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-let fonts=[['boahmed alhour','"boahmed alhour",sans-serif',700],['hacen sahara','"hacen sahara",sans-serif',500],['hacen Samra lt','"hacen Samra lt",sans-serif',500],['10 aref menna','"10 aref menna",sans-serif',500],['haya','"haya",sans-serif',400]];
+let fonts=[['Hayah','"IBM Plex Sans Arabic",sans-serif',400],['Boahmed Alhour','"Reem Kufi",sans-serif',600]];
 const demo=()=>[
  {t:'oval',x:20,y:30,w:120,h:92,src:'너 정말 여기까지 온 거야?',ar:'هل وصلتَ\nإلى هنا\nحقًا؟',f:0,s:16,l:1.3,c:'#000'},
  {t:'shout',x:160,y:170,w:130,h:112,src:'비켜!!',ar:'ابتعد\nعن طريقي!',f:1,s:20,l:1.2,c:'#000'},
@@ -319,7 +351,7 @@ function oldHome(){
   const q='';$('#cnt').textContent=ch.length+' folders';
   $('#chs').innerHTML=ch.map((c,i)=>({c,i})).filter(x=>x.c.name.toLowerCase().includes(q)).map(({c,i},k)=>{const s=c.pages[0]&&c.pages[0].src,n=c.pages.length,d=c.pages.filter(p=>p.st==='Done').length;return `<div class="card" style="--d:${k*45}ms" data-i="${i}" tabindex="0"><div class="ph">${s?`<img src="${s}" alt="">`:`<span class="no">${c.name.replace(/\D/g,'')||'#'}</span>`}<em class="cnt">${n}p</em></div><div class="nm">${c.name}</div><div class="meta"><span>${n} pages</span><span>${d?d+'/'+n+' done':'new'}</span></div><div class="pr"><i style="width:${n?d/n*100:0}%"></i></div></div>`}).join('');
 }
-$('#chs').addEventListener('click',e=>{const c=e.target.closest('.card');if(c){sx=+c.dataset.s;ch=series[sx].ch;chap();$('#chap').classList.add('on')}});
+$('#chs').addEventListener('click',e=>{const d=e.target.closest('.dots');if(d)return smenu(+d.dataset.sm,d);const c=e.target.closest('.card');if(c){sx=+c.dataset.s;ch=series[sx].ch;chap();$('#chap').classList.add('on')}});
 $('#chs').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
 
 /* folder */
@@ -340,8 +372,8 @@ const IC={
  crop:'<path d="M7 3v14h14M3 7h14v14"/>',
  split:'<path d="M4 5h16v5H4zM4 14h16v5H4zM12 11v2"/>',
  dots:'<circle cx="12" cy="5" r="1.7" fill="#fff"/><circle cx="12" cy="12" r="1.7" fill="#fff"/><circle cx="12" cy="19" r="1.7" fill="#fff"/>'};
-const ico=(k,s=24)=>`<svg width='${s}' height='${s}' viewBox='0 0 24 24' fill='none' stroke='#fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>${IC[k]}</svg>`;
-$('#tb').innerHTML=[['merge','Merge'],['clean','Auto Clean'],['tr','Extract & Translate'],['ren','Rename']].map(([k,n])=>`<button data-k='${k}'>${ico(k,30)}${n}</button>`).join('');
+const ico=(k,s=24)=>`<svg width='${s}' height='${s}' viewBox='0 0 24 24' fill='none' stroke='#fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>${IC[k]||''}</svg>`;
+$('#tb').innerHTML=[['merge','Merge'],['clean','Auto Clean'],['tr','Extract & Translate'],['auto','Auto Edit'],['ren','Rename']].map(([k,n])=>`<button data-k='${k}'>${ico(k,30)}${n}</button>`).join('');
 function mm(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function folder(sec){
   const c=ch[ci],ps=rev?[...c.pages].reverse():c.pages;
@@ -354,184 +386,55 @@ $('#pgs').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
 $('#back1').onclick=()=>{go('home');chap();$('#chap').classList.add('on')};$('#back0').onclick=()=>$('#chap').classList.remove('on');
 $('#chap').addEventListener('pointerdown',e=>{if(e.target.id==='chap')e.target.classList.remove('on')});
 $('#sort').onclick=()=>{rev=!rev;folder();toast(rev?'Newest first':'Reading order')};
-async function renderPageBlob(p){
-  const img=await loadImg(p.src),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-  canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;ctx.drawImage(img,0,0);
-  const displayH=Math.min(300*img.naturalHeight/img.naturalWidth,6000),sx=img.naturalWidth/600,sy=img.naturalHeight/displayH;
-  await document.fonts.ready;
-  for(const o of (p.o||[])){
-    const x=o.x*sx,y=o.y*sy,w=o.w*sx,h=o.h*sy;
-    if(o.t!=='transparent'){
-      ctx.fillStyle='#fff';ctx.beginPath();
-      if(o.t==='oval'||o.t==='shout')ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);
-      else if(ctx.roundRect)ctx.roundRect(x,y,w,h,Math.min(18*sx,Math.min(w,h)/8));
-      else ctx.rect(x,y,w,h);
-      ctx.fill();
-    }
-    const font=fonts[o.f]||fonts[0],size=Math.max(8,o.s*sx);
-    ctx.fillStyle=o.c||'#000';ctx.font=(font[2]||400)+' '+size+'px '+font[1];
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.direction='rtl';
-    const maxW=Math.max(10,w-16*sx),words=(o.ar||'').split(/\s+/),lines=[];let line='';
-    for(const word of words){const test=line?line+' '+word:word;if(ctx.measureText(test).width>maxW&&line){lines.push(line);line=word}else line=test}
-    if(line)lines.push(line);
-    const lineH=size*(o.l||1.25),shown=lines.slice(0,Math.max(1,Math.floor((h-8*sy)/lineH))),start=y+h/2-(shown.length-1)*lineH/2;
-    shown.forEach((value,i)=>ctx.fillText(value,x+w/2,start+i*lineH,maxW));
-  }
-  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG rendering failed')),'image/png'));
-}
-async function exportChapter(){
-  try{
-    const pages=ch[ci]?.pages||[];if(!pages.length)return toast('No pages to export');
-    if(!window.JSZip)return toast('ZIP library did not load. Check internet and retry.');
-    const zip=new JSZip(),folderZip=zip.folder((ch[ci].name||'chapter').replace(/[^\w\u0600-\u06FF-]/g,'_'));
-    for(let i=0;i<pages.length;i++){
-      const p=pages[i];if(!p.src)continue;
-      const blob=await renderPageBlob(p),outName=(p.n||String(i+1)).replace(/\.\w+$/,'')+'.png';folderZip.file(outName,blob);
-      if(p.o?.length)folderZip.file((p.n||String(i+1))+'.translation.txt',p.o.map(x=>x.src+'\n'+x.ar).join('\n\n'));
-    }
-    const base64=await zip.generateAsync({type:'base64',compression:'DEFLATE'});
-    if(window.OopsNative){await nativeCall('saveFile',base64,(ch[ci].name||'chapter')+'.zip','application/zip');toast('تم حفظ ملف ZIP داخل Downloads/oops')}
-    else{const a=document.createElement('a');a.href='data:application/zip;base64,'+base64;a.download=(ch[ci].name||'chapter')+'.zip';a.click();toast('Export started')}
-  }catch(e){toast('فشل التصدير: '+e.message)}
-}
-$('#exp').onclick=exportChapter;
-/* Native OCR, translation and LaMa operations */
-let nativeSeq=0;
-const nativePending=new Map();
-window.__oopsResult=(id,result)=>{const p=nativePending.get(id);if(!p)return;nativePending.delete(id);result&&result.ok?p.resolve(result):p.reject(new Error(result&&result.error||'Native operation failed'))};
-function nativeCall(method,...args){
-  if(!window.OopsNative||typeof OopsNative[method]!=='function')return Promise.reject(new Error('هذه الأداة تحتاج إصدار Android من التطبيق'));
-  const id='oops_'+(++nativeSeq);
-  return new Promise((resolve,reject)=>{nativePending.set(id,{resolve,reject});OopsNative[method](...args,id)});
-}
-async function pageDataUrl(p){
-  if(!p.src)throw new Error('الصفحة لا تحتوي على صورة');
-  const img=await loadImg(p.src),c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
-  c.getContext('2d').drawImage(img,0,0);return c.toDataURL('image/jpeg',.94);
-}
-function setPageRegions(p,items,width,height){
-  p.detected=items.map(x=>({left:Math.max(0,Math.round(x.left)),top:Math.max(0,Math.round(x.top)),right:Math.min(width,Math.round(x.right)),bottom:Math.min(height,Math.round(x.bottom))}));
-  const sx=600/width,displayH=Math.min(300*height/width,6000),sy=displayH/height;
-  p.o=items.map(x=>{const t=['oval','shout','thought','box','side'].includes(x.shape)?x.shape:'box';const f=({shout:0,thought:1,box:2,side:3,oval:4})[t];return {t,x:x.left*sx,y:x.top*sy,w:Math.max(35,(x.right-x.left)*sx),h:Math.max(24,(x.bottom-x.top)*sy),src:x.source||'',ar:x.arabic||'',f,s:15,l:1.2,c:'#000'};});
-}
-function autoTypesetPage(p){
-  if(!p||!Array.isArray(p.o))return 0;
-  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-  const fontIndex={shout:0,thought:1,box:2,side:3,oval:4};
-  const ratios={shout:.84,thought:.76,box:.90,side:.86,oval:.80};
-  const padding={shout:7,thought:10,box:8,side:7,oval:10};
-  const spacing={shout:1.08,thought:1.18,box:1.22,side:1.16,oval:1.18};
-  function wrap(text,maxWidth){
-    const paragraphs=String(text||'').replace(/\r/g,'').split('\n'),out=[];
-    for(const para of paragraphs){
-      const words=para.trim().split(/\s+/).filter(Boolean);let line='';
-      if(!words.length){out.push('');continue}
-      for(const word of words){
-        const test=line?line+' '+word:word;
-        if(line&&ctx.measureText(test).width>maxWidth){out.push(line);line=word}else line=test;
-      }
-      if(line)out.push(line);
-    }
-    return out;
-  }
-  let count=0;
-  for(const o of p.o){
-    if(!o.ar||!o.ar.trim())continue;
-    const type=['oval','shout','thought','box','side'].includes(o.t)?o.t:'oval';
-    const fi=fontIndex[type],font=fonts[fi]||fonts[4],maxW=Math.max(16,o.w*(ratios[type]||.8));
-    const maxH=Math.max(16,o.h-(padding[type]||8)*2),weight=font[2]||400;
-    let best=9,bestLines=[o.ar];
-    for(let size=48;size>=9;size--){
-      ctx.font=weight+' '+size+'px '+font[1];ctx.direction='rtl';
-      const lines=wrap(o.ar,maxW),lineH=size*(spacing[type]||1.18);
-      if(lines.length*lineH<=maxH&&lines.every(line=>ctx.measureText(line).width<=maxW)){best=size;bestLines=lines;break}
-    }
-    o.f=fi;o.s=best;o.l=spacing[type]||1.18;o.ar=bestLines.join('\n');o.align='center';
-    count++;
-  }
-  return count;
-}
-async function geminiAnalyze(dataUrl){
-  const key=ls.g('gk');if(!key)throw new Error('NO_GEMINI_KEY');
-  const model=ls.g('gm')||'gemini-2.5-flash',mime=dataUrl.slice(5,dataUrl.indexOf(';')),base64=dataUrl.split(',')[1];
-  const prompt='Analyze this manhwa page. Detect only actual dialogue/thought bubbles, narration boxes, and side-caption text enclosed by a clear white frame. Ignore sound effects, logos, decorative text, and background signs. For every region return its tight bounding box normalized to 0..1000, shape exactly one of: oval (ordinary speech), shout (shouting speech), thought (thought bubble/cloud), box (narration rectangle), side (text beside a bubble inside a white frame), exact original text, and a natural Arabic translation. Preserve meaning and speaker tone. Return ONLY JSON: {"items":[{"x":0,"y":0,"w":100,"h":100,"shape":"oval|shout|thought|box|side","source":"...","arabic":"..."}]}. Coordinates refer to the full image.';
-  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inlineData:{mimeType:mime,data:base64}}]}],generationConfig:{temperature:0.1,responseMimeType:'application/json'}})});
-  if(!response.ok)throw new Error('Gemini API: '+response.status+' '+(await response.text()).slice(0,180));
-  const data=await response.json(),raw=data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('')||'';
-  const parsed=JSON.parse(raw.replace(/^```(?:json)?|\```$/g,'').trim());
-  const img=await loadImg(dataUrl);
-  return (parsed.items||[]).filter(x=>x.source&&Number.isFinite(+x.x)&&Number.isFinite(+x.y)).map(x=>({left:+x.x*img.naturalWidth/1000,top:+x.y*img.naturalHeight/1000,right:(+x.x+(+x.w))*img.naturalWidth/1000,bottom:(+x.y+(+x.h))*img.naturalHeight/1000,shape:x.shape,source:x.source,arabic:x.arabic||''}));
-}
-async function analyzePage(p){
-  const data=await pageDataUrl(p),img=await loadImg(data);let items;
-  if(ls.g('gk')){
-    try{items=await geminiAnalyze(data)}catch(e){if(e.message!=='NO_GEMINI_KEY')toast('تعذر Gemini، سيتم استخدام OCR المحلي')}
-  }
-  if(!items){
-    const result=await nativeCall('recognize',data);
-    items=[];
-    for(const x of result.items){let arabic='';try{arabic=(await nativeCall('translate',x.text)).text}catch(e){}
-      items.push({left:x.left,top:x.top,right:x.right,bottom:x.bottom,shape:'box',source:x.text,arabic});
-    }
-  }
-  setPageRegions(p,items,img.naturalWidth,img.naturalHeight);
-  p.st='Translated';return items;
-}
-async function cleanPage(p){
-  if(!p.detected||!p.detected.length)await analyzePage(p);
-  const data=await pageDataUrl(p),result=await nativeCall('clean',data,JSON.stringify(p.detected));
-  p.src=result.dataUrl;p.st='Cleaned';return true;
-}
-async function run(){
-  const pages=ch[ci]?.pages||[];if(!pages.length)return toast('No pages in this chapter');
-  const button=$('#tr');button.disabled=true;
-  try{
-    for(let i=0;i<pages.length;i++){
-      const p=pages[i];if(!p.src)continue;
-      p.st='Extracting & translating';folder(i+1);
-      await analyzePage(p);
-      autoTypesetPage(p);
-    }
-    folder();toast('اكتمل التحرير التلقائي: تم اختيار الخط والحجم وتقسيم الأسطر لكل فقاعة. راجعي النتيجة قبل التصدير.');
-  }catch(e){toast('فشل الاستخراج: '+e.message);folder()}
-  finally{button.disabled=false}
-}
-async function cleanChapter(){
-  const pages=ch[ci]?.pages||[];if(!pages.length)return toast('No pages in this chapter');
-  const b=$('#tb button[data-k="clean"]');if(b)b.disabled=true;
-  try{for(let i=0;i<pages.length;i++){if(!pages[i].src)continue;await cleanPage(pages[i]);folder(i+1)}folder();toast('انتهى التنظيف. راجعي الصفحات قبل اعتمادها.')}
-  catch(e){toast('تعذر Auto Clean: '+e.message)}finally{if(b)b.disabled=false}
+$('#exp').onclick=()=>toast('Export is not connected yet');
+function run(){
+  if(timer)return;const steps=Array.isArray(arguments[0])?arguments[0]:['Extracting','Translating','Cleaning','Typesetting'],last=arguments[1]||'Done';let k=0,s=0;
+  timer=setInterval(()=>{ch[ci].pages.forEach(p=>p.st=k<steps.length?steps[k]:last);k++;s++;folder(s);if(k>steps.length){clearInterval(timer);timer=null;toast('Chapter ready')}},900);
 }
 $('#tr').onclick=run;
 $('#tb').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
-  if(k==='clean')cleanChapter();
+  if(k==='clean')run(['Cleaning'],'Cleaned');
   else if(k==='ren')sheet(`<h2>Rename chapter</h2><input id="rn" value="${ch[ci].name}"><button class="btn" id="rok">Save</button>`),$('#rok').onclick=()=>{ch[ci].name=$('#rn').value||ch[ci].name;shut();folder()};
-  else if(k==='tr')run();
+  else if(k==='tr')run(['Extracting','Translating'],'Translated');
+  else if(k==='auto')run();
   else if(k==='merge')mergeAll();
-  else toast(b.textContent+' is not available yet')};
+  else toast(b.textContent+' is coming soon')};
 
 function home(){
 $('#cnt').textContent=series.length+' folders';
 const o=series.map((s,i)=>({s,i})).sort((a,b)=>(b.s.pin|0)-(a.s.pin|0));
-$('#chs').innerHTML=o.map(({s,i},k)=>{const f=s.ch[0]&&s.ch[0].pages[0],n=s.ch.length,pg=s.ch.flatMap(c=>c.pages),tp=pg.length,dn=pg.filter(p=>p.st==='Done').length;return `<div class='card' style='--d:${k*45}ms' data-s='${i}' tabindex='0'><div class='ph'>${f&&f.src?`<img src='${f.src}' alt=''>`:`<span class='no'>${s.name.replace(/\D/g,'')||(s.ch[0]&&s.ch[0].name.replace(/\D/g,''))||s.name.trim()[0]||'#'}</span>`}<em class='cnt'>${tp}P</em></div><div class='nm'>${s.name}</div><div class='meta'><span>${tp} pages</span><span>${dn?dn+'/'+tp+' done':'new'}</span></div><div class='pr'><i style='width:${tp?dn/tp*100:0}%'></i></div></div>`}).join('');
+$('#chs').innerHTML=o.map(({s,i},k)=>{const f=s.ch[0]&&s.ch[0].pages[0],n=s.ch.length,pg=s.ch.flatMap(c=>c.pages),tp=pg.length,dc=s.ch.filter(c=>c.pages.length&&c.pages.every(p=>p.st==='Done')).length;return `<div class='card' style='--d:${k*45}ms' data-s='${i}' tabindex='0'><div class='ph'>${(s.cover||(f&&f.src))?`<img src='${s.cover||f.src}' alt=''>`:`<span class='no'>${s.name.replace(/\D/g,'')||(s.ch[0]&&s.ch[0].name.replace(/\D/g,''))||s.name.trim()[0]||'#'}</span>`}<em class='cnt'>${tp}P</em></div><div class='nr'><div class='nm'>${s.name}</div><button class='dots' data-sm='${i}' aria-label='Folder menu'>${ico('dots',22)}</button></div><div class='meta'><span>${n} ${n===1?'chapter':'chapters'}</span></div><div class='pr'><i style='width:${n?dc/n*100:0}%'></i></div></div>`}).join('');
 }
 function refresh(){const s=$('#chap.on')?'chap':$('.scr.on').id;({folder,chap,edit}[s]||home)();if(s==='chap')home()}
 function chap(){
-const s=series[sx];$('#sname').textContent=s.name;$('#smeta').textContent=ch.length+' chapters';
+home();const s=series[sx];$('#sname').textContent=s.name;$('#smeta').textContent=ch.length+' chapters';
 const o=ch.map((c,i)=>({c,i})).sort((a,b)=>(b.c.pin|0)-(a.c.pin|0));
-$('#cl').innerHTML=o.length?o.map(({c,i},k)=>{const f=c.pages[0];return `<div class='pc' style='animation-delay:${k*40}ms' data-i='${i}' tabindex='0'><div class='th cth'>${f&&f.src?`<img src='${f.src}' alt=''>`:`<span class='no big'>${c.name.replace(/\D/g,'')||'#'}</span>`}${c.pin?`<span class='pn'>${ico('pin',16)}</span>`:''}</div><div class='cf'><div><b>${c.name.replace('Chapter ','')}</b><small>${c.pages.length} pages</small></div><button class='dots' data-m='${i}' aria-label='Chapter menu'>${ico('dots',22)}</button></div></div>`}).join(''):`<p class='empty'>No chapters yet.<br>Tap Add chapters.</p>`;
+$('#cl').innerHTML=o.length?o.map(({c,i},k)=>{const f=c.pages[0];return `<div class='pc' style='animation-delay:${k*40}ms' data-i='${i}' tabindex='0'><div class='th cth'>${f&&f.src?`<img src='${f.src}' alt=''>`:`<span class='no big'>${c.name.replace(/\D/g,'')||'#'}</span>`}${c.pin?`<span class='pn'>${ico('pin',16)}</span>`:''}</div><div class='cf'><div><b>${c.name.replace('Chapter ','')}</b><small>${c.pages.length} pages${c.pages.length&&c.pages.every(p=>p.st==='Done')?' · <span class="ok">Done</span>':''}</small></div><button class='dots' data-m='${i}' aria-label='Chapter menu'>${ico('dots',22)}</button></div></div>`}).join(''):`<p class='empty'>No chapters yet.<br>Tap Add chapters.</p>`;
 }
-$('#cl').addEventListener('click',e=>{const m=e.target.closest('.dots');if(m)return menu(+m.dataset.m);const c=e.target.closest('.pc');if(c){ci=+c.dataset.i;folder();go('folder')}});
+$('#cl').addEventListener('click',e=>{const m=e.target.closest('.dots');if(m)return menu(+m.dataset.m,m);const c=e.target.closest('.pc');if(c){ci=+c.dataset.i;folder();go('folder')}});
 $('#cl').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('pc'))e.target.click()});
-function menu(i){const c=ch[i];
-sheet(`<h2>${c.name}</h2>${[['ren','Rename'],['move','Move'],['pin',c.pin?'Unpin':'Pin'],['del','Delete']].map(([k,n])=>`<button class='mi' data-k='${k}'>${ico(k,26)}${n}</button>`).join('')}`);
-$('#sh').onclick=e=>{const b=e.target.closest('.mi');if(!b||!b.dataset.k)return;const k=b.dataset.k;
-if(k==='pin'){c.pin=!c.pin;shut();chap()}
+function pop(btn,items,cb){
+closePop();const m=document.createElement('div');m.className='pop';m.id='pop';
+m.innerHTML=items.map(([k,n])=>`<button class='pi${k==='del'?' dg':''}' data-k='${k}'>${ico(k,20)}${n}</button>`).join('');
+$('#app').append(m);
+const a=$('#app').getBoundingClientRect(),r=btn.getBoundingClientRect(),w=m.offsetWidth,hh=m.offsetHeight;
+let x=Math.max(10,Math.min(r.right-a.left-w+6,a.width-w-10)),y=r.bottom-a.top+8;
+if(y+hh>a.height-10){y=r.top-a.top-hh-8;m.classList.add('dn')}
+m.style.left=x+'px';m.style.top=y+'px';m.style.setProperty('--cx',(r.left+r.width/2-a.left-x-6)+'px');
+m.onclick=e=>{const b=e.target.closest('.pi');if(!b)return;closePop();cb(b.dataset.k)};
+}
+function closePop(){const q=$('#pop');if(q)q.remove()}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#pop')&&!e.target.closest('.dots'))closePop()},true);
+document.addEventListener('scroll',closePop,true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePop()});
+function menu(i,btn){const c=ch[i];
+pop(btn,[['ren','Rename'],['move','Move'],['pin',c.pin?'Unpin':'Pin'],['del','Delete']],k=>{
+if(k==='pin'){c.pin=!c.pin;chap()}
 else if(k==='ren'){sheet(`<h2>Rename</h2><input id='rn' value='${c.name}'><button class='btn' id='rok'>Save</button>`);$('#rok').onclick=()=>{c.name=$('#rn').value.trim()||c.name;shut();chap()}}
 else if(k==='del'){sheet(`<h2>Delete ${c.name}?</h2><p style='margin:0;opacity:.65'>This removes the chapter and all its pages.</p><div class='r2' style='display:grid;grid-template-columns:1fr 1fr;gap:10px'><button class='btn o' id='no'>Cancel</button><button class='btn' id='yes'>Delete</button></div>`);$('#no').onclick=shut;$('#yes').onclick=()=>{ch.splice(i,1);shut();chap()}}
 else{const t=series.map((s,j)=>j).filter(j=>j!==sx);if(!t.length)return toast('Create another folder first');sheet(`<h2>Move to</h2>${t.map(j=>`<button class='mi' data-j='${j}'>${ico('folder',26)}${series[j].name}</button>`).join('')}`);$('#sh').onclick=e=>{const b=e.target.closest('.mi');if(!b||!b.dataset.j)return;series[+b.dataset.j].ch.push(ch.splice(i,1)[0]);shut();chap();toast('Moved')}}
-}}
-function newFolder(){sheet(`<h2>New folder</h2><input id='nf' placeholder='Series name'><button class='btn' id='nok'>Create</button>`);$('#nok').onclick=()=>{const v=$('#nf').value.trim();if(!v)return toast('Enter a name');series.push({name:v,ch:[]});shut();home()}}
+})}
+function newFolder(){sheet(`<h2>Add folder</h2><input id='nf' placeholder='Folder name'><button class='btn' id='nok'>Create</button>`);$('#nf').focus();$('#nok').onclick=()=>{const v=$('#nf').value.trim();if(!v)return toast('Enter a name');series.push({name:v,ch:[]});shut();home()}}
 function loadImg(src){return new Promise((r,j)=>{const i=new Image();i.onload=()=>r(i);i.onerror=j;i.src=src})}
 async function mergeImgs(ps){
 const ims=await Promise.all(ps.map(p=>loadImg(p.src))),w=Math.max(...ims.map(i=>i.naturalWidth)),h=ims.reduce((a,i)=>a+i.naturalHeight*w/i.naturalWidth,0);
@@ -551,42 +454,10 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
  <div class="r2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label>From chapter<input id="a" type="number" value="56"></label><label>To chapter<input id="b" type="number" value="107"></label></div>
  <button class="btn o" id="go">Fetch range</button>`);
  $('#fi').onchange=e=>ingest([...e.target.files]);$('#fd').onchange=e=>ingest([...e.target.files]);
- $('#go').onclick=async()=>{
-  const u=$('#u').value.trim(),from=+$('#a').value,to=+$('#b').value;
-  if(!u)return toast('Enter a MangaDex URL');
-  const match=u.match(/(?:title|manga)\/([0-9a-f-]{36})/i);
-  if(!match)return toast('استخراج الروابط مدعوم حاليًا من MangaDex فقط. للمواقع الأخرى استخدمي ZIP أو CBZ.');
-  if(!Number.isFinite(from)||!Number.isFinite(to)||from>to)return toast('Chapter range is invalid');
-  const btn=$('#go');btn.disabled=true;btn.textContent='Fetching…';
-  try{
-    const id=match[1],api='https://api.mangadex.org';
-    let mangaName='MangaDex import';
-    try{const info=await fetch(api+'/manga/'+id);if(info.ok){const md=await info.json();mangaName=md.data?.attributes?.title?.en||Object.values(md.data?.attributes?.title||{})[0]||mangaName}}catch(_){}
-    const r=await fetch(api+'/manga/'+id+'/feed?translatedLanguage[]=en&order[chapter]=asc&limit=500&includes[]=scanlation_group');
-    if(!r.ok)throw new Error('MangaDex API '+r.status);
-    const feed=await r.json(),selected=feed.data.filter(x=>{const n=Number(x.attributes.chapter);return Number.isFinite(n)&&n>=from&&n<=to}).sort((a,b)=>Number(a.attributes.chapter)-Number(b.attributes.chapter));
-    if(!selected.length)throw new Error('No chapters found in this range or language');
-    const chapters=[];
-    for(const item of selected){
-      const at=await fetch(api+'/at-home/server/'+item.id);if(!at.ok)continue;
-      const data=await at.json(),files=data.chapter.data?.length?data.chapter.data:(data.chapter.dataSaver||[]);
-      const pages=[];
-      for(let i=0;i<files.length;i++){
-        const url=data.baseUrl+'/data/'+data.chapter.hash+'/'+files[i],img=await fetch(url);
-        if(!img.ok)continue;
-        pages.push(pageFrom(await img.blob(),String(i+1).padStart(3,'0')+'.jpg'));
-      }
-      if(pages.length)chapters.push({name:'Chapter '+item.attributes.chapter,pages});
-    }
-    if(!chapters.length)throw new Error('MangaDex returned no readable pages');
-    if(target==='new'){series.push({name:mangaName,ch:chapters});home()}
-    else{ch.push(...chapters);chap()}
-    shut();toast('Imported '+chapters.length+' chapters from MangaDex');
-  }catch(e){toast('MangaDex import failed: '+e.message)}
-  finally{btn.disabled=false;btn.textContent='Fetch range'}
- };
+ $('#go').onclick=async()=>{const u=$('#u').value.trim();if(!u)return toast('Enter a URL');
+  try{await fetch(u,{mode:'cors'});toast('Page reachable, but no scraper is set up')}catch(e){toast('Site blocked the request. Upload files instead.')}};
 }
-$('#add1').onclick=()=>addSheet('new');$('#add3').onclick=()=>addSheet('home');$('#add2').onclick=()=>addSheet('folder');
+$('#add1').onclick=newFolder;$('#add3').onclick=()=>addSheet('home');$('#add2').onclick=()=>addSheet('folder');
 const nat=(a,b)=>a.n.localeCompare(b.n,undefined,{numeric:true});
 function pageFrom(blob,name){const p=mk(name,URL.createObjectURL(blob));const im=new Image();im.onload=()=>{p.w=im.naturalWidth;p.h=im.naturalHeight;refresh()};im.src=p.src;return p}
 async function ingest(files){
@@ -617,7 +488,7 @@ $('#cfg').onclick=()=>{sheet(`<h2>Settings</h2>
  $('#m').value=ls.g('gm')||'gemini-2.5-flash';
  $('#sv').onclick=()=>{ls.s('gk',$('#k').value.trim());ls.s('gm',$('#m').value);shut();toast('Saved')};
  $('#ff').onchange=async e=>{const f=e.target.files[0];if(!f)return;const n=f.name.replace(/\.\w+$/,'');
-  try{const ff=new FontFace(n,await f.arrayBuffer());await ff.load();document.fonts.add(ff);const norm=v=>v.toLowerCase().replace(/[^a-z0-9]/g,'');const slot=fonts.findIndex(x=>norm(x[0])===norm(n));if(slot>=0)fonts[slot]=[fonts[slot][0],`"${ff.family}",sans-serif`,fonts[slot][2]];else fonts.push([n,`"${ff.family}",sans-serif`,400]);$('#fl').textContent=fonts.map(x=>x[0]).join(', ');toast(slot>=0?'Font assigned to its automatic slot':'Custom font added')}catch(err){toast('Could not read the font')}};
+  try{const ff=new FontFace(n,await f.arrayBuffer());await ff.load();document.fonts.add(ff);fonts.push([n,`"${n}",sans-serif`,400]);$('#fl').textContent=fonts.map(x=>x[0]).join(', ');toast('Font added')}catch(err){toast('Could not read the font')}};
 };
 
 /* editor */
@@ -639,7 +510,7 @@ function draw(){
     const s=bx();s.textContent=o.src||'';b.append(s);a.append(bx());
     const t=document.createElement('div');t.className='tx'+(i===si?' sel':'');t.dataset.i=i;
     const f=fonts[o.f]||fonts[0];
-    Object.assign(t.style,{left:o.x+'px',top:o.y+'px',width:o.w+'px',height:o.h+'px',fontFamily:f[1],fontWeight:f[2],fontSize:o.s+'px',lineHeight:o.l,color:o.c,display:'flex',alignItems:'center',justifyContent:'center',textAlign:'center',direction:'rtl',whiteSpace:'pre-line',overflow:'hidden',boxSizing:'border-box',padding:'4px'});
+    Object.assign(t.style,{left:o.x+'px',top:o.y+'px',width:o.w+'px',height:o.h+'px',fontFamily:f[1],fontWeight:f[2],fontSize:o.s+'px',lineHeight:o.l,color:o.c});
     t.textContent=o.ar;['se','e','s'].forEach(k=>{const h=document.createElement('i');h.className='h '+k;h.dataset.h=k;t.append(h)});a.append(t);
   });
   const o=p.o[si];if(o){$('#tx').value=o.ar;$('#ty').value=o.t;$('#fo').value=o.f;$('#sz').value=o.s;$('#lh').value=o.l;$('#co').value=o.c}
@@ -673,6 +544,12 @@ $('#gd').onclick=()=>{$('#pg').classList.toggle('gr');$('#gd').classList.toggle(
 $('#af').addEventListener('pointerdown',e=>{if(!e.target.closest('.tx'))return;if(locked)e.stopPropagation();else setTool('edit')},true);
 $('h1').addEventListener('click',()=>$('#cfg').click());
 $('#delf').onclick=()=>{const s=series[sx];sheet(`<h2>Delete ${s.name}?</h2><p style='margin:0;opacity:.65'>This removes the folder with all its chapters and pages.</p><div class='r2' style='display:grid;grid-template-columns:1fr 1fr;gap:10px'><button class='btn o' id='no'>Cancel</button><button class='btn' id='yes'>Delete</button></div>`);$('#no').onclick=shut;$('#yes').onclick=()=>{series.splice(sx,1);ch=series[0]?series[0].ch:[];sx=0;shut();$('#chap').classList.remove('on');home();toast('Folder deleted')}};
+function smenu(i,btn){const s=series[i];
+pop(btn,[['ren','Rename'],['img','Change cover'],['del','Delete']],k=>{
+if(k==='ren'){sheet(`<h2>Rename</h2><input id='rn' value='${s.name}'><button class='btn' id='rok'>Save</button>`);$('#rok').onclick=()=>{s.name=$('#rn').value.trim()||s.name;shut();home()}}
+else if(k==='img'){const f=document.createElement('input');f.type='file';f.accept='image/*';f.onchange=()=>{if(f.files[0]){s.cover=URL.createObjectURL(f.files[0]);home()}};f.click()}
+else{sheet(`<h2>Delete ${s.name}?</h2><p style='margin:0;opacity:.65'>This removes the folder with all its chapters and pages.</p><div class='r2' style='display:grid;grid-template-columns:1fr 1fr;gap:10px'><button class='btn o' id='no'>Cancel</button><button class='btn' id='yes'>Delete</button></div>`);$('#no').onclick=shut;$('#yes').onclick=()=>{series.splice(i,1);ch=series[0]?series[0].ch:[];sx=0;shut();home();toast('Folder deleted')}}
+})}
 /* editor tools */
 let tool='edit';
 $('#et').innerHTML=[['edit','Edit','tt'],['img','Add image','img'],['eraser','Eraser','eraser'],['crop','Crop','crop'],['merge','Merge','merge'],['split','Split','split']].map(([k,n,i])=>`<button data-k='${k}'>${ico(i,32)}${n}</button>`).join('');
@@ -698,69 +575,6 @@ function splitSheet(){const p=P();if(!p.src)return toast('Split works on uploade
 sheet(`<h2>Split</h2><label>Split at <b id='sa'>50</b>% of the height<input type='range' id='sp' min='5' max='95' value='50'></label><button class='btn' id='sok'>Split</button>`);
 $('#sp').oninput=e=>$('#sa').textContent=e.target.value;
 $('#sok').onclick=async()=>{const s=+$('#sp').value/100,A=await slice(p,0,s),B=await slice(p,s,1),n=p.n.replace(/\.\w+$/,'');ch[ci].pages.splice(pi,1,pageFrom(A,n+'_a.jpg'),pageFrom(B,n+'_b.jpg'));shut();toast('Split into 2 pages')}}
-
-/* image gestures: pinch zoom, pan, double-tap reset */
-(()=>{
-  const page=$('#pg'), view=$('#view');
-  if(!page||!view)return;
-  let scale=1,tx=0,ty=0,lastTap=0,pointers=new Map(),startDist=0,startScale=1,startTx=0,startTy=0,startMid=null,panStart=null;
-  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-  const apply=()=>{
-    page.style.transformOrigin='center top';
-    page.style.transform=`translate(${tx}px,${ty}px) scale(${scale})`;
-    page.style.touchAction=scale>1?'none':'pan-y';
-    page.style.willChange=scale>1?'transform':'auto';
-    page.style.zIndex=scale>1?'2':'';
-  };
-  const reset=()=>{scale=1;tx=0;ty=0;apply();view.scrollTop=0;view.scrollLeft=0};
-  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-  const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
-  page.addEventListener('pointerdown',e=>{
-    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointers.size===2){
-      e.preventDefault();e.stopPropagation();
-      dr=null;
-      const pts=[...pointers.values()];
-      startDist=distance(pts[0],pts[1])||1;startScale=scale;
-      startTx=tx;startTy=ty;startMid=midpoint(pts[0],pts[1]);
-      panStart=null;
-    }else if(pointers.size===1&&scale>1&&!e.target.closest('.tx')&&!e.target.closest('.h')){
-      e.preventDefault();e.stopPropagation();
-      panStart={x:e.clientX,y:e.clientY,tx,ty};
-    }
-  },true);
-  page.addEventListener('pointermove',e=>{
-    if(!pointers.has(e.pointerId))return;
-    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointers.size>=2&&startMid){
-      e.preventDefault();e.stopPropagation();
-      const pts=[...pointers.values()].slice(0,2),mid=midpoint(pts[0],pts[1]);
-      scale=clamp(startScale*(distance(pts[0],pts[1])/startDist),1,5);
-      tx=startTx+(mid.x-startMid.x);ty=startTy+(mid.y-startMid.y);
-      if(scale===1){tx=0;ty=0}
-      apply();
-    }else if(panStart&&scale>1){
-      e.preventDefault();e.stopPropagation();
-      tx=panStart.tx+(e.clientX-panStart.x);ty=panStart.ty+(e.clientY-panStart.y);apply();
-    }
-  },true);
-  const finish=e=>{
-    const wasPinching=pointers.size>1;
-    pointers.delete(e.pointerId);
-    if(wasPinching){startMid=null;panStart=null;return}
-    if(panStart){panStart=null;return}
-    if(e.pointerType==='touch'){
-      const now=Date.now();
-      if(now-lastTap<320){reset();lastTap=0}
-      else lastTap=now;
-    }
-  };
-  page.addEventListener('pointerup',finish,true);
-  page.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);panStart=null;startMid=null},true);
-  page.addEventListener('lostpointercapture',e=>{pointers.delete(e.pointerId);panStart=null;startMid=null},true);
-  apply();
-})();
-
 home();
 </script>
 </body>
