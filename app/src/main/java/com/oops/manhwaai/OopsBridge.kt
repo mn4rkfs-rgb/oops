@@ -12,6 +12,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
@@ -39,12 +40,14 @@ class OopsBridge(
                 val input = InputImage.fromBitmap(bitmap, 0)
                 val latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 val korean = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+                val japanese = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
                 val results = JSONArray()
                 try {
                     val a = Tasks.await(latin.process(input))
                     val b = Tasks.await(korean.process(input))
+                    val c = Tasks.await(japanese.process(input))
                     val seen = HashSet<String>()
-                    (a.textBlocks.flatMap { it.lines } + b.textBlocks.flatMap { it.lines }).forEach { line ->
+                    (a.textBlocks.flatMap { it.lines } + b.textBlocks.flatMap { it.lines } + c.textBlocks.flatMap { it.lines }).forEach { line ->
                         val box = line.boundingBox ?: return@forEach
                         val key = "${box.left}:${box.top}:${box.right}:${box.bottom}"
                         if (line.text.isNotBlank() && seen.add(key)) {
@@ -60,6 +63,7 @@ class OopsBridge(
                 } finally {
                     latin.close()
                     korean.close()
+                    japanese.close()
                 }
                 val payload = JSONObject().apply {
                     put("ok", true); put("width", bitmap.width); put("height", bitmap.height); put("items", results)
@@ -77,7 +81,11 @@ class OopsBridge(
         worker.execute {
             var translator: com.google.mlkit.nl.translate.Translator? = null
             try {
-                val source = if (text.any { it in '\uAC00'..'\uD7A3' }) TranslateLanguage.KOREAN else TranslateLanguage.ENGLISH
+                val source = when {
+                    text.any { it in '\uAC00'..'\uD7A3' } -> TranslateLanguage.KOREAN
+                    text.any { it in '\u3040'..'\u30FF' } -> TranslateLanguage.JAPANESE
+                    else -> TranslateLanguage.ENGLISH
+                }
                 val options = TranslatorOptions.Builder()
                     .setSourceLanguage(source)
                     .setTargetLanguage(TranslateLanguage.ARABIC)
