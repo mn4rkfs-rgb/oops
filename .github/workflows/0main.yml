@@ -70,6 +70,9 @@ jobs:
           echo "Gradle build failed after 3 attempts."
           exit 1
 
+      - name: Run extractor parser tests
+        run: gradle --no-daemon testDebugUnitTest
+
       - name: Verify APK
         run: test -s app/build/outputs/apk/debug/app-debug.apk
 
