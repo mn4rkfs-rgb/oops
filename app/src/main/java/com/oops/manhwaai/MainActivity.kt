@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 class MainActivity : ComponentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var webView: WebView
+    private lateinit var oopsBridge: OopsBridge
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val callback = fileCallback
@@ -79,6 +80,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            oopsBridge = OopsBridge(this@MainActivity, this)
+            addJavascriptInterface(oopsBridge, "OopsNative")
             loadUrl("file:///android_asset/oops-final.html")
         }
         setContentView(webView)
@@ -87,6 +90,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (::webView.isInitialized) {
             webView.stopLoading()
+            if (::oopsBridge.isInitialized) oopsBridge.shutdown()
+            webView.removeJavascriptInterface("OopsNative")
             webView.destroy()
         }
         fileCallback?.onReceiveValue(null)
