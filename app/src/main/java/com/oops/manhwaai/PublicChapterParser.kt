@@ -14,6 +14,8 @@ object PublicChapterParser {
     data class Page(val url: String, val order: Int)
 
     private val blockedWords = listOf("login", "sign-in", "subscribe", "subscription", "premium", "paywall", "checkout", "register")
+    private val imageHints = listOf("page", "chapter", "reader", "comic", "manga", "webtoon", "image")
+    private val excludedHints = listOf("logo", "avatar", "icon", "banner", "sprite", "placeholder", "loading", "profile", "cover")
 
     fun parseIndex(baseUrl: String, html: String): List<Chapter> {
         val base = URI(baseUrl)
@@ -24,9 +26,9 @@ object PublicChapterParser {
             val href = a.absUrl("href").ifBlank { return@forEach }
             val uri = runCatching { URI(href) }.getOrNull() ?: return@forEach
             if (uri.scheme !in listOf("http", "https")) return@forEach
-            if (blockedWords.any { (uri.path.orEmpty() + " " + a.text()).lowercase(Locale.ROOT).contains(it) }) return@forEach
             val label = a.text().replace(Regex("\\s+"), " ").trim()
             val path = uri.path.orEmpty()
+            if (blockedWords.any { (path + " " + label).lowercase(Locale.ROOT).contains(it) }) return@forEach
             val looksLikeChapter = Regex("(?i)(chapter|chap|episode|ep)[-_/ .]*[0-9]+").containsMatchIn("$label $path") ||
                 (label.matches(Regex("(?i)(chapter|episode)?\\s*[0-9]+(\\.[0-9]+)?\\s*")) && path.count { it == '/' } >= 2)
             if (!looksLikeChapter || label.length !in 1..120) return@forEach
@@ -41,21 +43,39 @@ object PublicChapterParser {
 
     fun parsePages(baseUrl: String, html: String): List<Page> {
         val doc: Document = Jsoup.parse(html, baseUrl)
-        val seen = HashSet<String>()
-        val result = ArrayList<Page>()
-        doc.select("img").forEach { img ->
-            val candidate = sequenceOf(
-                img.attr("data-src"), img.attr("data-original"), img.attr("data-lazy-src"),
-                img.attr("src"), img.attr("data-url")
-            ).firstOrNull { it.isNotBlank() && !it.startsWith("data:", true) } ?: return@forEach
-            val resolved = runCatching { URI(baseUrl).resolve(candidate).normalize().toString() }.getOrNull()
-                ?: return@forEach
-            val uri = runCatching { URI(resolved) }.getOrNull() ?: return@forEach
-            if (uri.scheme !in listOf("http", "https")) return@forEach
-            if (resolved.lowercase(Locale.ROOT).matches(Regex(".*(logo|avatar|icon|banner|sprite|placeholder).*"))) return@forEach
-            if (seen.add(resolved)) result.add(Page(resolved, result.size))
+        val seen = LinkedHashSet<String>()
+        val candidates = ArrayList<String>()
+        fun add(raw: String) {
+            val value = raw.trim().substringBefore(" ").trim().trim('"', '\'')
+            if (value.isBlank() || value.startsWith("data:", true) || value.startsWith("javascript:", true)) return
+            val resolved = runCatching { URI(baseUrl).resolve(value).normalize().toString() }.getOrNull() ?: return
+            val uri = runCatching { URI(resolved) }.getOrNull() ?: return
+            if (uri.scheme !in listOf("http", "https")) return
+            val lower = resolved.lowercase(Locale.ROOT)
+            if (excludedHints.any { lower.contains(it) }) return
+            if (seen.add(resolved)) candidates.add(resolved)
         }
-        return result
+        fun addSrcset(raw: String) {
+            raw.split(',').forEach { item -> add(item.trim().substringBefore(Regex("\\s+").find(item)?.value ?: " ")) }
+        }
+
+        doc.select("img, picture source").forEach { el ->
+            listOf("data-src", "data-original", "data-lazy-src", "data-url", "data-echo", "data-ks-lazyload", "data-cfsrc", "src").forEach { key ->
+                if (el.hasAttr(key)) add(el.attr(key))
+            }
+            listOf("srcset", "data-srcset").forEach { key -> if (el.hasAttr(key)) addSrcset(el.attr(key)) }
+        }
+
+        // Some readers serialize the public image manifest into script/data attributes.
+        val jsonImage = Regex("(?i)(?:https?:)?//[^\\s\\\"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s\\\"'<>]*)?|(?:/|\\./)[^\\s\\\"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s\\\"'<>]*)?")
+        doc.select("script").forEach { script ->
+            jsonImage.findAll(script.data().ifBlank { script.html() }).forEach { match -> add(match.value.replace("\\\\/", "/")) }
+        }
+        doc.select("[data-page], [data-image], [data-page-url], [data-image-url]").forEach { el ->
+            listOf("data-page", "data-image", "data-page-url", "data-image-url").forEach { key -> if (el.hasAttr(key)) add(el.attr(key)) }
+        }
+
+        return candidates.mapIndexed { index, url -> Page(url, index) }
     }
 
     fun looksRestricted(html: String): Boolean {
