@@ -369,7 +369,7 @@ async function restoreWorkspace(){
   const db=await openWorkspaceDb(),record=await new Promise((resolve,reject)=>{const req=db.transaction(DB_STORE,'readonly').objectStore(DB_STORE).get('main');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});db.close();
   if(!record||!Array.isArray(record.series))return;
   const urlFor=id=>id&&record.blobs&&record.blobs[id]?URL.createObjectURL(record.blobs[id]):'';
-  series=record.series.map(s=>{const out={...s,cover:s.coverKey?urlFor(s.coverKey):undefined};delete out.coverKey;out.ch=(s.ch||[]).map(c=>({...c,pages:(c.pages||[]).map(p=>{const q={...p,src:p.srcKey?urlFor(p.srcKey):''};delete q.srcKey;return q})}));return out});
+  series=record.series.map(s=>{const out={...s,name:String(s.name||'Untitled folder'),cover:s.coverKey?urlFor(s.coverKey):undefined};delete out.coverKey;out.ch=(Array.isArray(s.ch)?s.ch:[]).map(c=>({...c,name:String(c.name||'Untitled chapter'),pages:(Array.isArray(c.pages)?c.pages:[]).map((p,i)=>{const q={...p,n:String(p.n||('Page '+(i+1))),w:Number(p.w)||800,h:Number(p.h)||1200,src:p.srcKey?urlFor(p.srcKey):''};delete q.srcKey;return q})}));return out});
   sx=Math.min(sx,Math.max(0,series.length-1));ch=series[sx]?.ch||[];home();
  }catch(e){console.warn('Workspace restore failed',e);toast('Could not restore saved folders')}
 }
@@ -391,7 +391,7 @@ function oldHome(){
   const q='';$('#cnt').textContent=ch.length+' folders';
   $('#chs').innerHTML=ch.map((c,i)=>({c,i})).filter(x=>x.c.name.toLowerCase().includes(q)).map(({c,i},k)=>{const s=c.pages[0]&&c.pages[0].src,n=c.pages.length,d=c.pages.filter(p=>p.st==='Done').length;return `<div class="card" style="--d:${k*45}ms" data-i="${i}" tabindex="0"><div class="ph">${s?`<img src="${s}" alt="">`:`<span class="no">${c.name.replace(/\D/g,'')||'#'}</span>`}<em class="cnt">${n}p</em></div><div class="nm">${c.name}</div><div class="meta"><span>${n} pages</span><span>${d?d+'/'+n+' done':'new'}</span></div><div class="pr"><i style="width:${n?d/n*100:0}%"></i></div></div>`}).join('');
 }
-$('#chs').addEventListener('click',e=>{const d=e.target.closest('.dots');if(d)return smenu(+d.dataset.sm,d);const c=e.target.closest('.card');if(c){sx=+c.dataset.s;ch=series[sx].ch;chap();go('chap')}});
+$('#chs').addEventListener('click',e=>{const d=e.target.closest('.dots');if(d)return smenu(+d.dataset.sm,d);const c=e.target.closest('.card');if(c)openSeries(Number(c.dataset.s))});
 $('#chs').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
 
 /* folder */
@@ -440,11 +440,11 @@ $('#tb').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.d
   else if(k==='merge')mergeAll();
   else toast(b.textContent+' is coming soon')};
 
-function openSeries(index){const s=series[index];if(!s)return;sx=index;ch=s.ch||[];chap();go('chap')}
+function openSeries(index){const s=series[index];if(!s||!Array.isArray(s.ch)){toast('Folder data is unavailable');return false}sx=index;ch=s.ch;try{chap();go('chap');return true}catch(e){console.error('Open folder failed',e);toast('Could not open folder');return false}}
 function home(){
 $('#cnt').textContent=series.length+' folders';
 const o=series.map((s,i)=>({s,i})).sort((a,b)=>(b.s.pin|0)-(a.s.pin|0));
-$('#chs').innerHTML=o.map(({s,i},k)=>{const f=s.ch[0]&&s.ch[0].pages[0],n=s.ch.length,pg=s.ch.flatMap(c=>c.pages),tp=pg.length,dc=s.ch.filter(c=>c.pages.length&&c.pages.every(p=>p.st==='Done')).length;return `<div class='card' style='--d:${k*45}ms' data-s='${i}' tabindex='0' onclick='openSeries(${i})'><div class='ph'>${(s.cover||(f&&f.src))?`<img src='${s.cover||f.src}' alt=''>`:`<span class='no'>${s.name.replace(/\D/g,'')||(s.ch[0]&&s.ch[0].name.replace(/\D/g,''))||s.name.trim()[0]||'#'}</span>`}<em class='cnt'>${tp}P</em></div><div class='nr'><div class='nm'>${s.name}</div><button class='dots' data-sm='${i}' aria-label='Folder menu' onclick='event.stopPropagation();smenu(${i},this)'>${ico('dots',22)}</button></div><div class='meta'><span>${n} ${n===1?'chapter':'chapters'}</span></div><div class='pr'><i style='width:${n?dc/n*100:0}%'></i></div></div>`}).join('');
+$('#chs').innerHTML=o.map(({s,i},k)=>{const f=s.ch[0]&&s.ch[0].pages[0],n=s.ch.length,pg=s.ch.flatMap(c=>c.pages),tp=pg.length,dc=s.ch.filter(c=>c.pages.length&&c.pages.every(p=>p.st==='Done')).length;return `<div class='card' style='--d:${k*45}ms' data-s='${i}' tabindex='0' role='button'><div class='ph'>${(s.cover||(f&&f.src))?`<img src='${s.cover||f.src}' alt=''>`:`<span class='no'>${s.name.replace(/\D/g,'')||(s.ch[0]&&s.ch[0].name.replace(/\D/g,''))||s.name.trim()[0]||'#'}</span>`}<em class='cnt'>${tp}P</em></div><div class='nr'><div class='nm'>${s.name}</div><button class='dots' data-sm='${i}' aria-label='Folder menu' onclick='event.stopPropagation();smenu(${i},this)'>${ico('dots',22)}</button></div><div class='meta'><span>${n} ${n===1?'chapter':'chapters'}</span></div><div class='pr'><i style='width:${n?dc/n*100:0}%'></i></div></div>`}).join('');
 }
 function refresh(){const s=$('#chap.on')?'chap':$('.scr.on').id;({folder,chap,edit}[s]||home)();if(s==='chap')home()}
 function chap(){
