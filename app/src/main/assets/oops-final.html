@@ -523,6 +523,69 @@ function splitSheet(){const p=P();if(!p.src)return toast('Split works on uploade
 sheet(`<h2>Split</h2><label>Split at <b id='sa'>50</b>% of the height<input type='range' id='sp' min='5' max='95' value='50'></label><button class='btn' id='sok'>Split</button>`);
 $('#sp').oninput=e=>$('#sa').textContent=e.target.value;
 $('#sok').onclick=async()=>{const s=+$('#sp').value/100,A=await slice(p,0,s),B=await slice(p,s,1),n=p.n.replace(/\.\w+$/,'');ch[ci].pages.splice(pi,1,pageFrom(A,n+'_a.jpg'),pageFrom(B,n+'_b.jpg'));shut();toast('Split into 2 pages')}}
+
+/* image gestures: pinch zoom, pan, double-tap reset */
+(()=>{
+  const page=$('#pg'), view=$('#view');
+  if(!page||!view)return;
+  let scale=1,tx=0,ty=0,lastTap=0,pointers=new Map(),startDist=0,startScale=1,startTx=0,startTy=0,startMid=null,panStart=null;
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const apply=()=>{
+    page.style.transformOrigin='center top';
+    page.style.transform=`translate(${tx}px,${ty}px) scale(${scale})`;
+    page.style.touchAction=scale>1?'none':'pan-y';
+    page.style.willChange=scale>1?'transform':'auto';
+    page.style.zIndex=scale>1?'2':'';
+  };
+  const reset=()=>{scale=1;tx=0;ty=0;apply();view.scrollTop=0;view.scrollLeft=0};
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+  page.addEventListener('pointerdown',e=>{
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointers.size===2){
+      e.preventDefault();e.stopPropagation();
+      dr=null;
+      const pts=[...pointers.values()];
+      startDist=distance(pts[0],pts[1])||1;startScale=scale;
+      startTx=tx;startTy=ty;startMid=midpoint(pts[0],pts[1]);
+      panStart=null;
+    }else if(pointers.size===1&&scale>1&&!e.target.closest('.tx')&&!e.target.closest('.h')){
+      e.preventDefault();e.stopPropagation();
+      panStart={x:e.clientX,y:e.clientY,tx,ty};
+    }
+  },true);
+  page.addEventListener('pointermove',e=>{
+    if(!pointers.has(e.pointerId))return;
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointers.size>=2&&startMid){
+      e.preventDefault();e.stopPropagation();
+      const pts=[...pointers.values()].slice(0,2),mid=midpoint(pts[0],pts[1]);
+      scale=clamp(startScale*(distance(pts[0],pts[1])/startDist),1,5);
+      tx=startTx+(mid.x-startMid.x);ty=startTy+(mid.y-startMid.y);
+      if(scale===1){tx=0;ty=0}
+      apply();
+    }else if(panStart&&scale>1){
+      e.preventDefault();e.stopPropagation();
+      tx=panStart.tx+(e.clientX-panStart.x);ty=panStart.ty+(e.clientY-panStart.y);apply();
+    }
+  },true);
+  const finish=e=>{
+    const wasPinching=pointers.size>1;
+    pointers.delete(e.pointerId);
+    if(wasPinching){startMid=null;panStart=null;return}
+    if(panStart){panStart=null;return}
+    if(e.pointerType==='touch'){
+      const now=Date.now();
+      if(now-lastTap<320){reset();lastTap=0}
+      else lastTap=now;
+    }
+  };
+  page.addEventListener('pointerup',finish,true);
+  page.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);panStart=null;startMid=null},true);
+  page.addEventListener('lostpointercapture',e=>{pointers.delete(e.pointerId);panStart=null;startMid=null},true);
+  apply();
+})();
+
 home();
 </script>
 </body>
