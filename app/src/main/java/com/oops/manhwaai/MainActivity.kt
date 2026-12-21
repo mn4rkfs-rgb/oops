@@ -9,6 +9,8 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.View
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 class MainActivity : ComponentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var webView: WebView
+    private lateinit var readerWebView: WebView
     private lateinit var oopsBridge: OopsBridge
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -42,6 +45,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
+
+        readerWebView = WebView(this).apply {
+            setBackgroundColor(Color.WHITE)
+            alpha = 0.01f
+            isClickable = false
+            isFocusable = false
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.blockNetworkLoads = false
+            webViewClient = WebViewClient()
+        }
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -81,11 +98,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            oopsBridge = OopsBridge(this@MainActivity, this)
+            oopsBridge = OopsBridge(this@MainActivity, this, readerWebView)
+            readerWebView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    oopsBridge.onReaderPageFinished()
+                }
+            }
             addJavascriptInterface(oopsBridge, "OopsNative")
             loadUrl("file:///android_asset/oops-final.html")
         }
-        setContentView(webView)
+        val root = FrameLayout(this)
+        root.addView(readerWebView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        root.addView(webView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (!::webView.isInitialized) {
@@ -105,6 +136,10 @@ class MainActivity : ComponentActivity() {
         if (::webView.isInitialized) {
             webView.stopLoading()
             if (::oopsBridge.isInitialized) oopsBridge.shutdown()
+            if (::readerWebView.isInitialized) {
+                readerWebView.stopLoading()
+                readerWebView.destroy()
+            }
             webView.removeJavascriptInterface("OopsNative")
             webView.destroy()
         }
