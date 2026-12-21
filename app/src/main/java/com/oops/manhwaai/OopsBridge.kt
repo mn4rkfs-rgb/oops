@@ -128,11 +128,11 @@ class OopsBridge(
             try {
                 val bytes = Base64.decode(base64.substringAfter(','), Base64.DEFAULT)
                 val values = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fileName.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-                    put(android.provider.MediaStore.Downloads.MIME_TYPE, mimeType)
-                    if (android.os.Build.VERSION.SDK_INT >= 29) put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/oops")
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    if (android.os.Build.VERSION.SDK_INT >= 29) put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/oops")
                 }
-                val uri = context.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                val uri = context.contentResolver.insert(android.provider.MediaStore.Files.getContentUri("external"), values)
                     ?: error("تعذر إنشاء ملف التصدير")
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: error("تعذر كتابة ملف التصدير")
