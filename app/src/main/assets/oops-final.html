@@ -269,7 +269,7 @@ h1{cursor:pointer}
   </div>
   <div class="pgs" id="pgs"></div>
   <div class="fabs">
-    <button class="fab sm" id="tr" aria-label="Translate all"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9M8.5 3v2M6 5c1 4 3 6 6 8M12 5c-1 4-3 6-7 8M13 21l4-10 4 10M14.5 17.5h5"/></svg></button>
+    <button class="fab sm" id="tr" aria-label="Auto edit and translate all" title="Auto edit and translate all"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9M8.5 3v2M6 5c1 4 3 6 6 8M12 5c-1 4-3 6-7 8M13 21l4-10 4 10M14.5 17.5h5"/></svg></button>
     <button class="fab solid" id="add2" aria-label="Add pages"><svg width="28" height="28" viewBox="0 0 24 24" stroke="#000" stroke-width="3" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg></button>
   </div>
   <div class="tb" id="tb"></div>
@@ -299,7 +299,7 @@ h1{cursor:pointer}
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const ls={g(k){try{return localStorage.getItem(k)}catch(e){return null}},s(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-let fonts=[['Hayah','"IBM Plex Sans Arabic",sans-serif',400],['Boahmed Alhour','"Reem Kufi",sans-serif',600]];
+let fonts=[['boahmed alhour','"boahmed alhour",sans-serif',700],['hacen sahara','"hacen sahara",sans-serif',500],['hacen Samra lt','"hacen Samra lt",sans-serif',500],['10 aref menna','"10 aref menna",sans-serif',500],['haya','"haya",sans-serif',400]];
 const demo=()=>[
  {t:'oval',x:20,y:30,w:120,h:92,src:'너 정말 여기까지 온 거야?',ar:'هل وصلتَ\nإلى هنا\nحقًا؟',f:0,s:16,l:1.3,c:'#000'},
  {t:'shout',x:160,y:170,w:130,h:112,src:'비켜!!',ar:'ابتعد\nعن طريقي!',f:1,s:20,l:1.2,c:'#000'},
@@ -412,12 +412,49 @@ async function pageDataUrl(p){
 function setPageRegions(p,items,width,height){
   p.detected=items.map(x=>({left:Math.max(0,Math.round(x.left)),top:Math.max(0,Math.round(x.top)),right:Math.min(width,Math.round(x.right)),bottom:Math.min(height,Math.round(x.bottom))}));
   const sx=600/width,displayH=Math.min(300*height/width,6000),sy=displayH/height;
-  p.o=items.map(x=>({t:x.shape==='oval'?'oval':'box',x:x.left*sx,y:x.top*sy,w:Math.max(35,(x.right-x.left)*sx),h:Math.max(24,(x.bottom-x.top)*sy),src:x.source||'',ar:x.arabic||'',f:0,s:15,l:1.25,c:'#000'}));
+  p.o=items.map(x=>{const t=['oval','shout','thought','box','side'].includes(x.shape)?x.shape:'box';const f=({shout:0,thought:1,box:2,side:3,oval:4})[t];return {t,x:x.left*sx,y:x.top*sy,w:Math.max(35,(x.right-x.left)*sx),h:Math.max(24,(x.bottom-x.top)*sy),src:x.source||'',ar:x.arabic||'',f,s:15,l:1.2,c:'#000'};});
+}
+function autoTypesetPage(p){
+  if(!p||!Array.isArray(p.o))return 0;
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  const fontIndex={shout:0,thought:1,box:2,side:3,oval:4};
+  const ratios={shout:.84,thought:.76,box:.90,side:.86,oval:.80};
+  const padding={shout:7,thought:10,box:8,side:7,oval:10};
+  const spacing={shout:1.08,thought:1.18,box:1.22,side:1.16,oval:1.18};
+  function wrap(text,maxWidth){
+    const paragraphs=String(text||'').replace(/\r/g,'').split('\n'),out=[];
+    for(const para of paragraphs){
+      const words=para.trim().split(/\s+/).filter(Boolean);let line='';
+      if(!words.length){out.push('');continue}
+      for(const word of words){
+        const test=line?line+' '+word:word;
+        if(line&&ctx.measureText(test).width>maxWidth){out.push(line);line=word}else line=test;
+      }
+      if(line)out.push(line);
+    }
+    return out;
+  }
+  let count=0;
+  for(const o of p.o){
+    if(!o.ar||!o.ar.trim())continue;
+    const type=['oval','shout','thought','box','side'].includes(o.t)?o.t:'oval';
+    const fi=fontIndex[type],font=fonts[fi]||fonts[4],maxW=Math.max(16,o.w*(ratios[type]||.8));
+    const maxH=Math.max(16,o.h-(padding[type]||8)*2),weight=font[2]||400;
+    let best=9,bestLines=[o.ar];
+    for(let size=48;size>=9;size--){
+      ctx.font=weight+' '+size+'px '+font[1];ctx.direction='rtl';
+      const lines=wrap(o.ar,maxW),lineH=size*(spacing[type]||1.18);
+      if(lines.length*lineH<=maxH&&lines.every(line=>ctx.measureText(line).width<=maxW)){best=size;bestLines=lines;break}
+    }
+    o.f=fi;o.s=best;o.l=spacing[type]||1.18;o.ar=bestLines.join('\n');o.align='center';
+    count++;
+  }
+  return count;
 }
 async function geminiAnalyze(dataUrl){
   const key=ls.g('gk');if(!key)throw new Error('NO_GEMINI_KEY');
   const model=ls.g('gm')||'gemini-2.5-flash',mime=dataUrl.slice(5,dataUrl.indexOf(';')),base64=dataUrl.split(',')[1];
-  const prompt='Analyze this manhwa page. Detect actual speech bubbles and narration boxes containing dialogue; do not select sound effects, logos, decorative text, or background signs. For every region return its tight bounding box normalized to 0..1000 and shape (oval or box), exact original text, and a natural Arabic translation. Preserve meaning and speaker tone. Return ONLY JSON: {"items":[{"x":0,"y":0,"w":100,"h":100,"shape":"oval","source":"...","arabic":"..."}]}. Coordinates refer to the full image.';
+  const prompt='Analyze this manhwa page. Detect only actual dialogue/thought bubbles, narration boxes, and side-caption text enclosed by a clear white frame. Ignore sound effects, logos, decorative text, and background signs. For every region return its tight bounding box normalized to 0..1000, shape exactly one of: oval (ordinary speech), shout (shouting speech), thought (thought bubble/cloud), box (narration rectangle), side (text beside a bubble inside a white frame), exact original text, and a natural Arabic translation. Preserve meaning and speaker tone. Return ONLY JSON: {"items":[{"x":0,"y":0,"w":100,"h":100,"shape":"oval|shout|thought|box|side","source":"...","arabic":"..."}]}. Coordinates refer to the full image.';
   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inlineData:{mimeType:mime,data:base64}}]}],generationConfig:{temperature:0.1,responseMimeType:'application/json'}})});
   if(!response.ok)throw new Error('Gemini API: '+response.status+' '+(await response.text()).slice(0,180));
   const data=await response.json(),raw=data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('')||'';
@@ -453,8 +490,9 @@ async function run(){
       const p=pages[i];if(!p.src)continue;
       p.st='Extracting & translating';folder(i+1);
       await analyzePage(p);
+      autoTypesetPage(p);
     }
-    folder();toast('تم استخراج النصوص وترجمتها. افتحي الصفحة لمراجعة الفقاعات.');
+    folder();toast('اكتمل التحرير التلقائي: تم اختيار الخط والحجم وتقسيم الأسطر لكل فقاعة. راجعي النتيجة قبل التصدير.');
   }catch(e){toast('فشل الاستخراج: '+e.message);folder()}
   finally{button.disabled=false}
 }
@@ -579,7 +617,7 @@ $('#cfg').onclick=()=>{sheet(`<h2>Settings</h2>
  $('#m').value=ls.g('gm')||'gemini-2.5-flash';
  $('#sv').onclick=()=>{ls.s('gk',$('#k').value.trim());ls.s('gm',$('#m').value);shut();toast('Saved')};
  $('#ff').onchange=async e=>{const f=e.target.files[0];if(!f)return;const n=f.name.replace(/\.\w+$/,'');
-  try{const ff=new FontFace(n,await f.arrayBuffer());await ff.load();document.fonts.add(ff);fonts.push([n,`"${n}",sans-serif`,400]);$('#fl').textContent=fonts.map(x=>x[0]).join(', ');toast('Font added')}catch(err){toast('Could not read the font')}};
+  try{const ff=new FontFace(n,await f.arrayBuffer());await ff.load();document.fonts.add(ff);const norm=v=>v.toLowerCase().replace(/[^a-z0-9]/g,'');const slot=fonts.findIndex(x=>norm(x[0])===norm(n));if(slot>=0)fonts[slot]=[fonts[slot][0],`"${ff.family}",sans-serif`,fonts[slot][2]];else fonts.push([n,`"${ff.family}",sans-serif`,400]);$('#fl').textContent=fonts.map(x=>x[0]).join(', ');toast(slot>=0?'Font assigned to its automatic slot':'Custom font added')}catch(err){toast('Could not read the font')}};
 };
 
 /* editor */
@@ -601,7 +639,7 @@ function draw(){
     const s=bx();s.textContent=o.src||'';b.append(s);a.append(bx());
     const t=document.createElement('div');t.className='tx'+(i===si?' sel':'');t.dataset.i=i;
     const f=fonts[o.f]||fonts[0];
-    Object.assign(t.style,{left:o.x+'px',top:o.y+'px',width:o.w+'px',height:o.h+'px',fontFamily:f[1],fontWeight:f[2],fontSize:o.s+'px',lineHeight:o.l,color:o.c});
+    Object.assign(t.style,{left:o.x+'px',top:o.y+'px',width:o.w+'px',height:o.h+'px',fontFamily:f[1],fontWeight:f[2],fontSize:o.s+'px',lineHeight:o.l,color:o.c,display:'flex',alignItems:'center',justifyContent:'center',textAlign:'center',direction:'rtl',whiteSpace:'pre-line',overflow:'hidden',boxSizing:'border-box',padding:'4px'});
     t.textContent=o.ar;['se','e','s'].forEach(k=>{const h=document.createElement('i');h.className='h '+k;h.dataset.h=k;t.append(h)});a.append(t);
   });
   const o=p.o[si];if(o){$('#tx').value=o.ar;$('#ty').value=o.t;$('#fo').value=o.f;$('#sz').value=o.s;$('#lh').value=o.l;$('#co').value=o.c}
