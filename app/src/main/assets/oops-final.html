@@ -342,6 +342,9 @@ const demo=()=>[
 const mk=(n,src)=>({n,w:800,h:13000,src,st:'',o:src?[]:demo()});
 const mkc=(a,b)=>Array.from({length:b-a+1},(_,i)=>({name:'Chapter '+(a+i),pages:Array.from({length:3+i%3},(_,k)=>mk(String(k+1).padStart(2,'0')+'.jpg'))}));
 let series=[],sx=0,ch=[];
+window.__oopsPending=window.__oopsPending||{};
+window.__oopsResult=(id,payload)=>{const cb=window.__oopsPending[id];if(!cb)return;delete window.__oopsPending[id];Promise.resolve(cb(payload)).catch(e=>{console.error(e);toast('Import failed')})};
+
 let ci=0,pi=0,si=0,rev=false,target='home',timer=null;
 // Durable workspace storage: metadata and image Blobs live in IndexedDB.
 const DB_NAME='oops-workspace-v1',DB_STORE='workspace';
@@ -495,8 +498,39 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
  <div class="r2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label>From chapter<input id="a" type="number" value="56"></label><label>To chapter<input id="b" type="number" value="107"></label></div>
  <button class="btn o" id="go">Fetch range</button>`);
  $('#fi').onchange=e=>ingest([...e.target.files]);$('#fd').onchange=e=>ingest([...e.target.files]);
- $('#go').onclick=async()=>{const u=$('#u').value.trim();if(!u)return toast('Enter a URL');
-  try{await fetch(u,{mode:'cors'});toast('Page reachable, but no scraper is set up')}catch(e){toast('Site blocked the request. Upload files instead.')}};
+ $('#go').onclick=()=>{
+  const u=$('#u').value.trim(),from=Number($('#a').value),to=Number($('#b').value);
+  if(!u)return toast('Enter a URL');
+  if(!/^https?:\\/\\//i.test(u))return toast('Enter a valid HTTP(S) URL');
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<from||to-from>80)return toast('Choose a valid range (maximum 81 chapters)');
+  if(!window.OopsNative||!OopsNative.fetchRange)return toast('Native extractor is unavailable. Update the app build.');
+  const id='fetch-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+  window.__oopsPending[id]=async result=>{
+    $('#go').disabled=false;$('#go').textContent='Fetch range';
+    if(!result.ok){toast(result.error||'Could not extract this site');return}
+    try{
+      const groups=[];
+      for(const item of result.chapters||[]){
+        const pages=[];
+        for(const page of item.pages||[]){
+          const blob=await (await fetch(page.dataUrl)).blob();
+          pages.push(pageFrom(blob,page.name||('Page '+(pages.length+1))));
+        }
+        if(pages.length)groups.push({name:item.name||('Chapter '+(groups.length+1)),pages});
+      }
+      if(!groups.length){toast('No free chapter pages were found');return}
+      if(target==='folder'){
+        ch[ci].pages.push(...groups.flatMap(g=>g.pages));ch[ci].pages.sort(nat);folder();
+      }else{
+        const folderName=u.split('/').filter(Boolean).slice(-1)[0]||'Imported manhwa';
+        series.push({name:folderName,ch:groups});home();
+      }
+      shut();scheduleSave();toast('Imported '+groups.length+' chapters');
+    }catch(err){console.error(err);toast('Could not save extracted pages')}
+  };
+  $('#go').disabled=true;$('#go').textContent='Fetching…';
+  try{OopsNative.fetchRange(u,from,to,id)}catch(err){$('#go').disabled=false;$('#go').textContent='Fetch range';toast('Extractor error')}
+};
 }
 $('#add1').onclick=newFolder;$('#add3').onclick=()=>addSheet('home');$('#add2').onclick=()=>addSheet('folder');
 const nat=(a,b)=>a.n.localeCompare(b.n,undefined,{numeric:true});
