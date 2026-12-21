@@ -91,6 +91,7 @@ class OopsBridge(
                     return JSON.stringify({
                       height:Math.max(root.scrollHeight,document.body?document.body.scrollHeight:0),
                       top:root.scrollTop,viewport:window.innerHeight,
+                      pending:Array.from(document.images).filter(i=>!i.complete).length,
                       images:images,links:links,text:document.body?document.body.innerText:''
                     });
                 })()"""
@@ -114,7 +115,7 @@ class OopsBridge(
             val height = snapshot.optInt("height", 0)
             val top = snapshot.optInt("top", 0)
             val viewport = snapshot.optInt("viewport", 0).coerceAtLeast(1)
-            if (top + viewport >= height - 8 && height == lastHeight) stableAtBottom++ else stableAtBottom = 0
+            if (top + viewport >= height - 8 && height == lastHeight && snapshot.optInt("pending", 0) == 0) stableAtBottom++ else stableAtBottom = 0
             lastHeight = height
             if (stableAtBottom >= 3) break
             evaluateReader(
@@ -271,8 +272,8 @@ class OopsBridge(
         worker.execute {
             try {
                 require(from >= 0 && to >= from && to - from <= 80) { "Invalid chapter range (maximum 81 chapters)" }
-                val indexHtml = fetchHtml(indexUrl)
-                if (PublicChapterParser.looksRestricted(indexHtml)) error("This page appears to be restricted or paid")
+                val indexHtml = runCatching { fetchHtml(indexUrl) }.getOrDefault("")
+                if (indexHtml.isNotBlank() && PublicChapterParser.looksRestricted(indexHtml)) error("This page appears to be restricted or paid")
 
                 // Use a real WebView render as well as the raw HTML. Many readers create
                 // their chapter list and page images only after their JavaScript runs.
