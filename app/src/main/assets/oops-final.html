@@ -341,9 +341,45 @@ const demo=()=>[
  {t:'box',x:24,y:320,w:252,h:70,src:'그리고 그날, 모든 것이 바뀌었다.',ar:'وفي ذلك اليوم تغيّر\nكل شيءٍ إلى الأبد',f:1,s:15,l:1.4,c:'#000'}];
 const mk=(n,src)=>({n,w:800,h:13000,src,st:'',o:src?[]:demo()});
 const mkc=(a,b)=>Array.from({length:b-a+1},(_,i)=>({name:'Chapter '+(a+i),pages:Array.from({length:3+i%3},(_,k)=>mk(String(k+1).padStart(2,'0')+'.jpg'))}));
-let series=[56,57,58,59,60,61].map((n,i)=>({name:'Chapter '+n,ch:[{name:'Chapter '+n,pages:Array.from({length:3+i%3},(_,k)=>mk(String(k+1).padStart(2,'0')+'.jpg'))}]})),sx=0,ch=series[0].ch;
+let series=[],sx=0,ch=[];
 let ci=0,pi=0,si=0,rev=false,target='home',timer=null;
-const go=id=>$$('.scr').forEach(s=>s.classList.toggle('on',s.id===id));
+// Durable workspace storage: metadata and image Blobs live in IndexedDB.
+const DB_NAME='oops-workspace-v1',DB_STORE='workspace';
+function openWorkspaceDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>req.result.createObjectStore(DB_STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+let saveTimer=null,saveBusy=false,saveAgain=false;
+function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(saveWorkspace,450)}
+async function saveWorkspace(){
+ if(saveBusy){saveAgain=true;return} saveBusy=true;
+ try{
+  const blobs={},copy=JSON.parse(JSON.stringify(series));
+  const addBlob=async src=>{if(!src)return null;const id='asset-'+Object.keys(blobs).length;try{const response=await fetch(src);if(!response.ok)throw 0;blobs[id]=await response.blob();return id}catch(e){return null}};
+  for(let i=0;i<series.length;i++){
+   if(series[i].cover){copy[i].coverKey=await addBlob(series[i].cover);delete copy[i].cover}
+   for(let j=0;j<series[i].ch.length;j++)for(let k=0;k<series[i].ch[j].pages.length;k++){
+    const page=series[i].ch[j].pages[k];
+    if(page.src){copy[i].ch[j].pages[k].srcKey=await addBlob(page.src);delete copy[i].ch[j].pages[k].src}
+   }
+  }
+  const db=await openWorkspaceDb();await new Promise((resolve,reject)=>{const tx=db.transaction(DB_STORE,'readwrite');tx.objectStore(DB_STORE).put({series:copy,blobs},'main');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
+ }catch(e){console.warn('Workspace save failed',e);toast('Could not save workspace')}
+ finally{saveBusy=false;if(saveAgain){saveAgain=false;scheduleSave()}}
+}
+async function restoreWorkspace(){
+ try{
+  const db=await openWorkspaceDb(),record=await new Promise((resolve,reject)=>{const req=db.transaction(DB_STORE,'readonly').objectStore(DB_STORE).get('main');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});db.close();
+  if(!record||!Array.isArray(record.series))return;
+  const urlFor=id=>id&&record.blobs&&record.blobs[id]?URL.createObjectURL(record.blobs[id]):'';
+  series=record.series.map(s=>{const out={...s,cover:s.coverKey?urlFor(s.coverKey):undefined};delete out.coverKey;out.ch=(s.ch||[]).map(c=>({...c,pages:(c.pages||[]).map(p=>{const q={...p,src:p.srcKey?urlFor(p.srcKey):''};delete q.srcKey;return q})}));return out});
+  sx=Math.min(sx,Math.max(0,series.length-1));ch=series[sx]?.ch||[];home();
+ }catch(e){console.warn('Workspace restore failed',e);toast('Could not restore saved folders')}
+}
+['click','change','input','pointerup'].forEach(type=>document.addEventListener(type,()=>scheduleSave(),true));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveWorkspace()});
+
+let navStack=['home'];
+function showScreen(id){$('.scr').forEach(s=>s.classList.toggle('on',s.id===id))}
+const go=id=>{const current=$('.scr.on')?.id||'home';if(current!==id){navStack.push(id);if(navStack.length>20)navStack.shift()}showScreen(id)};
+function backScreen(){if($('#mask').classList.contains('on')){shut();return true}closePop();if(navStack.length>1){navStack.pop();showScreen(navStack[navStack.length-1]);return true}if($('#chap').classList.contains('on')){$('#chap').classList.remove('on');showScreen('home');return true}return false}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2000)}
 function sheet(h){$('#sh').innerHTML=h;$('#mask').classList.add('on')}
 function shut(){$('#mask').classList.remove('on')}
@@ -354,7 +390,7 @@ function oldHome(){
   const q='';$('#cnt').textContent=ch.length+' folders';
   $('#chs').innerHTML=ch.map((c,i)=>({c,i})).filter(x=>x.c.name.toLowerCase().includes(q)).map(({c,i},k)=>{const s=c.pages[0]&&c.pages[0].src,n=c.pages.length,d=c.pages.filter(p=>p.st==='Done').length;return `<div class="card" style="--d:${k*45}ms" data-i="${i}" tabindex="0"><div class="ph">${s?`<img src="${s}" alt="">`:`<span class="no">${c.name.replace(/\D/g,'')||'#'}</span>`}<em class="cnt">${n}p</em></div><div class="nm">${c.name}</div><div class="meta"><span>${n} pages</span><span>${d?d+'/'+n+' done':'new'}</span></div><div class="pr"><i style="width:${n?d/n*100:0}%"></i></div></div>`}).join('');
 }
-$('#chs').addEventListener('click',e=>{const d=e.target.closest('.dots');if(d)return smenu(+d.dataset.sm,d);const c=e.target.closest('.card');if(c){sx=+c.dataset.s;ch=series[sx].ch;chap();$('#chap').classList.add('on')}});
+$('#chs').addEventListener('click',e=>{const d=e.target.closest('.dots');if(d)return smenu(+d.dataset.sm,d);const c=e.target.closest('.card');if(c){sx=+c.dataset.s;ch=series[sx].ch;chap();go('chap')}});
 $('#chs').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
 
 /* folder */
@@ -386,7 +422,7 @@ function folder(sec){
 }
 $('#pgs').addEventListener('click',e=>{const d=e.target.closest('.dots');if(d)return pmenu(+d.dataset.pm,d);const c=e.target.closest('.pc');if(c){pi=+c.dataset.i;si=0;edit();go('edit')}});
 $('#pgs').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
-$('#back1').onclick=()=>{go('home');chap();$('#chap').classList.add('on')};$('#back0').onclick=()=>$('#chap').classList.remove('on');
+$('#back1').onclick=()=>{chap();go('chap')};$('#back0').onclick=()=>{go('home');$('#chap').classList.remove('on')};
 $('#chap').addEventListener('pointerdown',e=>{if(e.target.id==='chap')e.target.classList.remove('on')});
 $('#sort').onclick=()=>{rev=!rev;folder();toast(rev?'Newest first':'Reading order')};
 $('#exp').onclick=()=>toast('Export is not connected yet');
@@ -583,7 +619,7 @@ function splitSheet(){const p=P();if(!p.src)return toast('Split works on uploade
 sheet(`<h2>Split</h2><label>Split at <b id='sa'>50</b>% of the height<input type='range' id='sp' min='5' max='95' value='50'></label><button class='btn' id='sok'>Split</button>`);
 $('#sp').oninput=e=>$('#sa').textContent=e.target.value;
 $('#sok').onclick=async()=>{const s=+$('#sp').value/100,A=await slice(p,0,s),B=await slice(p,s,1),n=p.n.replace(/\.\w+$/,'');ch[ci].pages.splice(pi,1,pageFrom(A,n+'_a.jpg'),pageFrom(B,n+'_b.jpg'));shut();toast('Split into 2 pages')}}
-home();
+restoreWorkspace().then(()=>{if(!series.length){sx=0;ch=[];home()}});
 </script>
 </body>
 </html>
