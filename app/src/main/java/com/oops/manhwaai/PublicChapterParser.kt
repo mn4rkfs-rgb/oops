@@ -14,8 +14,7 @@ object PublicChapterParser {
     data class Page(val url: String, val order: Int)
 
     private val blockedWords = listOf("login", "sign-in", "subscribe", "subscription", "premium", "paywall", "checkout", "register")
-    private val imageHints = listOf("page", "chapter", "reader", "comic", "manga", "webtoon", "image")
-    private val excludedHints = listOf("logo", "avatar", "icon", "banner", "sprite", "placeholder", "loading", "profile", "cover")
+    private val excludedHints = listOf("logo", "avatar", "icon", "banner", "sprite", "placeholder", "loading", "profile", "cover", "blank", "spacer", "pixel", "tracking")
 
     fun parseIndex(baseUrl: String, html: String): List<Chapter> {
         val base = URI(baseUrl)
