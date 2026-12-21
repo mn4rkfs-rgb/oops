@@ -501,7 +501,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
  $('#go').onclick=()=>{
   const u=$('#u').value.trim(),from=Number($('#a').value),to=Number($('#b').value);
   if(!u)return toast('Enter a URL');
-  if(!/^https?:\\/\\//i.test(u))return toast('Enter a valid HTTP(S) URL');
+  if(!/^https?:\/\//i.test(u))return toast('Enter a valid HTTP(S) URL');
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<from||to-from>80)return toast('Choose a valid range (maximum 81 chapters)');
   if(!window.OopsNative||!OopsNative.fetchRange)return toast('Native extractor is unavailable. Update the app build.');
   const id='fetch-'+Date.now()+'-'+Math.random().toString(36).slice(2);
