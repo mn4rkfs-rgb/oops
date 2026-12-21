@@ -70,8 +70,14 @@ jobs:
           echo "Gradle build failed after 3 attempts."
           exit 1
 
-      - name: Run extractor parser tests
-        run: gradle --no-daemon testDebugUnitTest
+      - name: Run extractor parser tests (3 independent runs)
+        shell: bash
+        run: |
+          set -e
+          for attempt in 1 2 3; do
+            echo "Extractor parser test run ${attempt}/3"
+            gradle --no-daemon --rerun-tasks testDebugUnitTest
+          done
 
       - name: Verify APK
         run: test -s app/build/outputs/apk/debug/app-debug.apk
