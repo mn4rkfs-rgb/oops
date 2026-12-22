@@ -316,7 +316,15 @@ object TextCleaningPipeline {
         // A very elongated region is more likely to be a page/background leak.
         val aspect = bw.toFloat() / max(1, bh)
         if (aspect > 8f || aspect < .12f) return null
+        // Flood-fill naturally leaves glyph strokes as holes. Restore the OCR
+        // rectangle inside the already validated bubble so glyph segmentation can
+        // inspect those pixels; the final mask still selects glyphs only.
         val inside = raw.copyOf()
+        for (y in by0.coerceAtLeast(0) until by1.coerceAtMost(rh)) {
+            for (x in bx0.coerceAtLeast(0) until bx1.coerceAtMost(rw)) {
+                inside[y * rw + x] = true
+            }
+        }
         return Region(x0, y0, rw, rh, inside)
     }
 
