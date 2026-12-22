@@ -39,6 +39,20 @@ class PublicChapterParserTest {
         )
     }
 
+    @Test fun readsLazySrcsetAndCssBackgroundPageImages() {
+        val html = """<img data-srcset="/pages/a.jpg 1x, /pages/b.jpg 2x"><div style="background-image:url('/pages/c.webp')"></div><img data-lazy-src="/pages/d.png">"""
+        val pages = PublicChapterParser.parsePages("https://reader.example/chapter/9", html)
+        assertEquals(
+            listOf(
+                "https://reader.example/pages/a.jpg",
+                "https://reader.example/pages/b.jpg",
+                "https://reader.example/pages/c.webp",
+                "https://reader.example/pages/d.png"
+            ),
+            pages.map { it.url }
+        )
+    }
+
     @Test fun ignoresNonImageAndPlaceholderCandidates() {
         val html = """<img src="/assets/blank.gif"><img src="javascript:void(0)"><img src="data:image/png;base64,AA">"""
         assertTrue(PublicChapterParser.parsePages("https://reader.example/chapter/1", html).isEmpty())
