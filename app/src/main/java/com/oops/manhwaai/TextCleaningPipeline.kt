@@ -330,7 +330,7 @@ object TextCleaningPipeline {
 
     private fun isKoreanSoundEffect(text: String): Boolean {
         val value = text.trim()
-        return value.isNotEmpty() && value.any { it in '\\uAC00'..'\\uD7A3' }
+        return value.isNotEmpty() && value.any { it in '\uAC00'..'\uD7A3' }
     }
 
     private fun segmentOutsideText(p: IntArray, imageW: Int, imageH: Int, box: Rect): IntArray? {
