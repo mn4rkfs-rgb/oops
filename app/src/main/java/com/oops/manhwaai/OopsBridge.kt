@@ -87,7 +87,7 @@ class OopsBridge(
                     const urls=new Set();
                     const add=u=>{if(!u)return;try{const v=new URL(String(u).trim(),location.href).href;if(/^https?:/i.test(v))urls.add(v)}catch(e){}};
                     const bestSrcset=raw=>{
-                      const entries=String(raw||'').split(',').map(s=>s.trim().split(/\\s+/)).filter(p=>p[0]);
+                      const entries=String(raw||'').split(',').map(s=>s.trim().split(/\s+/)).filter(p=>p[0]);
                       if(!entries.length)return;
                       entries.sort((a,b)=>{
                         const score=p=>{const d=p[1]||'1x',n=parseFloat(d)||1;return d.endsWith('w')?n:n*10000};
@@ -103,7 +103,7 @@ class OopsBridge(
                     });
                     document.querySelectorAll('[style]').forEach(e=>{
                       const bg=getComputedStyle(e).backgroundImage||e.style.backgroundImage||'';
-                      const matches=bg.match(/url\\(["']?([^"')]+)["']?\\)/g)||[];
+                      const matches=bg.match(/url\(["']?([^"')]+)["']?\)/g)||[];
                       matches.forEach(v=>add(v.slice(4,-1).replace(/^["']|["']$/g,'')));
                     });
                     const links=Array.from(document.querySelectorAll('a[href]')).map(a=>({url:a.href||'',text:(a.innerText||a.textContent||'').trim()})).filter(x=>x.url);
