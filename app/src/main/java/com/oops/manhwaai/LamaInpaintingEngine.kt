@@ -141,7 +141,7 @@ object LamaInpaintingEngine {
                                 val r = (output[p] * 255f).roundToInt().coerceIn(0, 255)
                                 val g = (output[pixelCount + p] * 255f).roundToInt().coerceIn(0, 255)
                                 val b = (output[2 * pixelCount + p] * 255f).roundToInt().coerceIn(0, 255)
-                                outPixels[sy * width + sx] = AndroidColor.rgb(r, g, b)
+                                outPixels[sy * width + sx] = AndroidColor.argb(AndroidColor.alpha(sourcePixels[sy * width + sx]), r, g, b)
                             }
                         }
                     }
