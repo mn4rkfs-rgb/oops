@@ -1,0 +1,111 @@
+package com.oops.manhwaai
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class TextCleaningPipelineTest {
+    private fun page(): Bitmap = Bitmap.createBitmap(320, 220, Bitmap.Config.ARGB_8888).apply {
+        eraseColor(Color.rgb(150, 150, 150))
+    }
+
+    private fun drawText(canvas: Canvas) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 27f
+            style = Paint.Style.FILL
+        }
+        canvas.drawText("HELLO", 103f, 116f, paint)
+    }
+
+    @Test
+    fun solidWhiteBubbleProducesNonEmptyMask() {
+        val bitmap = page()
+        val canvas = Canvas(bitmap)
+        val bubble = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(RectF(75f, 55f, 245f, 165f), 28f, 28f, bubble)
+        drawText(canvas)
+
+        val (mask, report) = TextCleaningPipeline.buildMaskWithText(
+            bitmap, listOf(TextCleaningPipeline.TextBox(Rect(98, 88, 211, 123), "HELLO"))
+        )
+        try {
+            assertTrue("Solid bubble text should produce a mask", report.maskedPixels > 0)
+            assertTrue("At least one bubble should be accepted", report.acceptedBubbles > 0)
+        } finally {
+            mask.recycle()
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun outlinedTransparentBubbleProducesNonEmptyMask() {
+        val bitmap = page()
+        val canvas = Canvas(bitmap)
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+        canvas.drawRoundRect(RectF(75f, 55f, 245f, 165f), 28f, 28f, outline)
+        drawText(canvas)
+
+        val (mask, report) = TextCleaningPipeline.buildMaskWithText(
+            bitmap, listOf(TextCleaningPipeline.TextBox(Rect(98, 88, 211, 123), "HELLO"))
+        )
+        try {
+            assertTrue("Outlined bubble text should produce a mask", report.maskedPixels > 0)
+            assertTrue("Transparent bubble should be accepted", report.acceptedBubbles > 0)
+        } finally {
+            mask.recycle()
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun koreanSoundEffectOutsideBubbleIsPreserved() {
+        val bitmap = page()
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 30f
+        }
+        canvas.drawText("쾅", 105f, 115f, paint)
+
+        val (mask, report) = TextCleaningPipeline.buildMaskWithText(
+            bitmap, listOf(TextCleaningPipeline.TextBox(Rect(95, 80, 145, 125), "쾅"))
+        )
+        try {
+            assertEquals("Korean SFX must remain untouched", 0, report.maskedPixels)
+            assertEquals(1, report.preservedOutside)
+        } finally {
+            mask.recycle()
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun blankPageWithNoOcrBoxesDoesNotCreateMask() {
+        val bitmap = page()
+        val (mask, report) = TextCleaningPipeline.buildMaskWithText(bitmap, emptyList())
+        try {
+            assertEquals(0, report.maskedPixels)
+            assertEquals(0, report.acceptedBubbles)
+        } finally {
+            mask.recycle()
+            bitmap.recycle()
+        }
+    }
+}
