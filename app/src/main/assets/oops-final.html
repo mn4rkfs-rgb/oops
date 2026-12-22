@@ -435,8 +435,61 @@ function run(){
   timer=setInterval(()=>{ch[ci].pages.forEach(p=>p.st=k<steps.length?steps[k]:last);k++;s++;folder(s);if(k>steps.length){clearInterval(timer);timer=null;toast('Chapter ready')}},900);
 }
 $('#tr').onclick=run;
+async function nativeCleanCall(dataUrl){
+ if(!window.OopsNative||!OopsNative.cleanAuto)throw new Error('Native cleaning engine is not installed in this build');
+ return await new Promise((resolve,reject)=>{
+  const id='clean-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+  const timeout=setTimeout(()=>{delete window.__oopsPending[id];reject(new Error('Cleaning timed out'))},600000);
+  window.__oopsPending[id]=result=>{clearTimeout(timeout);resolve(result)};
+  try{OopsNative.cleanAuto(dataUrl,id)}catch(error){clearTimeout(timeout);delete window.__oopsPending[id];reject(error)}
+ });
+}
+async function blobUrlToDataUrl(url){
+ const blob=await (await fetch(url)).blob();
+ return await new Promise((resolve,reject)=>{
+  const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error||new Error('Could not read page image'));reader.readAsDataURL(blob);
+ });
+}
+async function cleanCurrentChapter(){
+ if(!ch[ci])return toast('Open a chapter first');
+ const pages=ch[ci].pages.filter(p=>p.src);
+ if(!pages.length)return toast('This chapter has no imported page images');
+ const button=$('#tb button[data-k="clean"]');
+ if(button){button.disabled=true;button.textContent='Cleaning…'}
+ let cleaned=0,skipped=0,firstError='';
+ try{
+  for(let index=0;index<pages.length;index++){
+   const page=pages[index];
+   page.st='Cleaning';folder();scheduleSave();
+   try{
+    const input=await blobUrlToDataUrl(page.src);
+    const result=await nativeCleanCall(input);
+    if(!result||!result.ok)throw new Error(result?.error||'Cleaning failed');
+    const outputBlob=await (await fetch(result.dataUrl)).blob();
+    if(!outputBlob.size)throw new Error('Cleaner returned an empty image');
+    const nextUrl=URL.createObjectURL(outputBlob);
+    const previous=page.src;
+    page.src=nextUrl;
+    if(previous.startsWith('blob:'))URL.revokeObjectURL(previous);
+    page.st='Cleaned';
+    page.cleanReport={detectedTextLines:result.detectedTextLines||0,bubbleBlocks:result.bubbleBlocks||0,preservedOutsideBlocks:result.preservedOutsideBlocks||0,uncertainBlocks:result.uncertainBlocks||0};
+    cleaned++;
+   }catch(error){
+    page.st='';
+    page.cleanError=String(error?.message||error);
+    if(!firstError)firstError=page.n+': '+page.cleanError;
+    skipped++;
+   }
+   folder();scheduleSave();
+  }
+ }finally{
+  if(button){button.disabled=false;button.innerHTML=ico('clean',30)+'Auto Clean'}
+ }
+ if(cleaned)toast('Cleaned '+cleaned+' pages'+(skipped?' · skipped '+skipped:''));
+ else toast(firstError||'No pages could be cleaned');
+}
 $('#tb').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
-  if(k==='clean')run(['Cleaning'],'Cleaned');
+  if(k==='clean')cleanCurrentChapter();
   else if(k==='ren')sheet(`<h2>Rename chapter</h2><input id="rn" value="${ch[ci].name}"><button class="btn" id="rok">Save</button>`),$('#rok').onclick=()=>{ch[ci].name=$('#rn').value||ch[ci].name;shut();folder()};
   else if(k==='tr')run(['Extracting','Translating'],'Translated');
   else if(k==='auto')run();
