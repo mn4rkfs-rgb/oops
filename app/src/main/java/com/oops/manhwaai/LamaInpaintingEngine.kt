@@ -214,7 +214,7 @@ object LamaInpaintingEngine {
                 val stdR = kotlin.math.sqrt(ring.sumOf { (AndroidColor.red(it) - meanR) * (AndroidColor.red(it) - meanR) } / ring.size)
                 val stdG = kotlin.math.sqrt(ring.sumOf { (AndroidColor.green(it) - meanG) * (AndroidColor.green(it) - meanG) } / ring.size)
                 val stdB = kotlin.math.sqrt(ring.sumOf { (AndroidColor.blue(it) - meanB) * (AndroidColor.blue(it) - meanB) } / ring.size)
-                flat = max(stdR, max(stdG, stdB)) <= 5.0
+                flat = max(stdR, max(stdG, stdB)) <= 12.0
                 fill = AndroidColor.rgb(r, g, b)
             }
             for (i in 0 until tail) {
@@ -266,8 +266,8 @@ object LamaInpaintingEngine {
 
     private fun downloadModel(destination: File) {
         val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30_000
-            readTimeout = 600_000
+            connectTimeout = 15_000
+            readTimeout = 90_000
             instanceFollowRedirects = true
             requestMethod = "GET"
         }
