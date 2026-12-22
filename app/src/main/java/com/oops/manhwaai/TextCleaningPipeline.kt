@@ -301,7 +301,7 @@ object TextCleaningPipeline {
         val background = medianColor(ring)
         val distances = ring.map { colorDistance(it, background) }.sorted()
         val noise = distances[(distances.size * .85f).toInt().coerceIn(0, distances.lastIndex)]
-        val threshold = (noise * 1.8f + 12f).coerceIn(20f, 72f)
+        val threshold = (noise * 1.25f + 9f).coerceIn(14f, 42f)
 
         val roiW = rw
         val roiH = rh
@@ -314,7 +314,10 @@ object TextCleaningPipeline {
             val insideIndex = (gy - region.y) * region.width + (gx - region.x)
             if (!region.inside[insideIndex]) continue
             if (gx < box.left - grow || gx >= box.right + grow || gy < box.top - grow || gy >= box.bottom + grow) continue
-            val d = colorDistance(p[gy * imageW + gx], background)
+            // A small local median follows artwork visible through transparent bubbles.
+            // It avoids treating an entire textured patch as lettering.
+            val localBackground = localMedianColor(p, imageW, imageH, gx, gy)
+            val d = colorDistance(p[gy * imageW + gx], localBackground)
             val i = y * roiW + x
             if (d > threshold * .5f) weak[i] = true
             if (d > threshold) strong[i] = true
@@ -375,6 +378,24 @@ object TextCleaningPipeline {
             return tail + 1
         }
         return tail
+    }
+
+    private fun localMedianColor(p: IntArray, w: Int, h: Int, cx: Int, cy: Int): Int {
+        val red = IntArray(25)
+        val green = IntArray(25)
+        val blue = IntArray(25)
+        var n = 0
+        for (dy in -2..2) for (dx in -2..2) {
+            val x = (cx + dx).coerceIn(0, w - 1)
+            val y = (cy + dy).coerceIn(0, h - 1)
+            val c = p[y * w + x]
+            red[n] = Color.red(c)
+            green[n] = Color.green(c)
+            blue[n] = Color.blue(c)
+            n++
+        }
+        red.sort(); green.sort(); blue.sort()
+        return Color.rgb(red[12], green[12], blue[12])
     }
 
     private fun medianColor(colors: List<Int>): Int {
