@@ -138,7 +138,7 @@ object TextCleaningPipeline {
             }
         }
         if (merged.none { it }) return null
-        return validateRegion(merged, rw, rh, x0, y0, box, false, imageWidth, p.size / imageWidth)
+        return validateRegion(merged, rw, rh, x0, y0, box, false, p, imageWidth, p.size / imageWidth)
     }
 
     private fun addColour(
@@ -209,7 +209,7 @@ object TextCleaningPipeline {
             // If the supposed bubble interior reaches the analysis-window edge, it is open.
             if (touchesWindowEdge(merged, rw, rh, x0, y0, imageWidth, p.size / imageWidth)) return null
         }
-        return validateRegion(merged, rw, rh, x0, y0, box, true, imageWidth, p.size / imageWidth)
+        return validateRegion(merged, rw, rh, x0, y0, box, true, p, imageWidth, p.size / imageWidth)
     }
 
     private fun addOpen(idx: Int, barrier: BooleanArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
@@ -232,7 +232,7 @@ object TextCleaningPipeline {
 
     private fun validateRegion(
         raw: BooleanArray, rw: Int, rh: Int, x0: Int, y0: Int, box: Rect, edgeMode: Boolean,
-        imageW: Int, imageH: Int
+        pixels: IntArray, imageW: Int, imageH: Int
     ): Region? {
         val bx0 = box.left - x0
         val by0 = box.top - y0
@@ -265,6 +265,38 @@ object TextCleaningPipeline {
         if (bw < box.width() || bh < box.height()) return null
         val compactness = area.toFloat() / max(1, bw * bh)
         if (compactness < .42f) return null
+        if (!edgeMode) {
+            // Require a visible perimeter separating the filled speech region from its surroundings.
+            val innerSamples = ArrayList<Int>()
+            val stride = max(1, area / 3000)
+            var seen = 0
+            for (i in raw.indices) if (raw[i]) {
+                if (seen++ % stride == 0) innerSamples.add(pixels[(y0 + i / rw) * imageW + x0 + i % rw])
+            }
+            if (innerSamples.isEmpty()) return null
+            val inner = medianColor(innerSamples)
+            var perimeter = 0
+            var contrasted = 0
+            val skipL = box.left - x0 - 4
+            val skipT = box.top - y0 - 4
+            val skipR = box.right - x0 + 4
+            val skipB = box.bottom - y0 + 4
+            for (y in max(1, minY - 1)..min(rh - 2, maxY + 1)) {
+                for (x in max(1, minX - 1)..min(rw - 2, maxX + 1)) {
+                    val i = y * rw + x
+                    if (!raw[i] || (x in skipL until skipR && y in skipT until skipB)) continue
+                    val neighbors = intArrayOf(i - 1, i + 1, i - rw, i + rw)
+                    for (neighbor in neighbors) if (!raw[neighbor]) {
+                        val gx = x0 + neighbor % rw
+                        val gy = y0 + neighbor / rw
+                        val c = pixels[gy * imageW + gx]
+                        perimeter++
+                        if (colorDistance(c, inner) > 12f) contrasted++
+                    }
+                }
+            }
+            if (perimeter < 20 || contrasted.toFloat() / perimeter < .35f) return null
+        }
         // A very elongated region is more likely to be a page/background leak.
         val aspect = bw.toFloat() / max(1, bh)
         if (aspect > 8f || aspect < .12f) return null
