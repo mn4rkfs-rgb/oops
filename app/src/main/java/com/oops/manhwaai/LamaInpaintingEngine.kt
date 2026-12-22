@@ -38,7 +38,8 @@ object LamaInpaintingEngine {
         source: Bitmap,
         rectangles: List<Rect>,
         strokes: List<List<androidx.compose.ui.geometry.Offset>>,
-        brushFraction: Float
+        brushFraction: Float,
+        prebuiltMask: Bitmap? = null
     ): Bitmap = withContext(Dispatchers.IO) {
         val activeSession = getSession(context)
         val width = source.width
@@ -46,15 +47,16 @@ object LamaInpaintingEngine {
         val sourcePixels = IntArray(width * height)
         source.getPixels(sourcePixels, 0, width, 0, 0, width, height)
 
-        val maskBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val maskCanvas = Canvas(maskBitmap)
+        val maskBitmap = prebuiltMask ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val maskCanvas = if (prebuiltMask == null) Canvas(maskBitmap) else null
         val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = AndroidColor.WHITE
             style = Paint.Style.FILL
         }
+        require(maskBitmap.width == width && maskBitmap.height == height) { "قناع التنظيف لا يطابق أبعاد الصورة" }
         rectangles.forEach { rect ->
             val pad = max(4, (rect.height() * 0.18f).roundToInt())
-            maskCanvas.drawRect(
+            maskCanvas?.drawRect(
                 (rect.left - pad).coerceAtLeast(0).toFloat(),
                 (rect.top - pad).coerceAtLeast(0).toFloat(),
                 (rect.right + pad).coerceAtMost(width).toFloat(),
@@ -75,14 +77,14 @@ object LamaInpaintingEngine {
                     moveTo(stroke.first().x * width, stroke.first().y * height)
                     stroke.drop(1).forEach { lineTo(it.x * width, it.y * height) }
                 }
-                maskCanvas.drawPath(path, strokePaint)
+                maskCanvas?.drawPath(path, strokePaint)
                 val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.WHITE; style = Paint.Style.FILL }
-                stroke.forEach { maskCanvas.drawCircle(it.x * width, it.y * height, strokePaint.strokeWidth / 2f, dotPaint) }
+                stroke.forEach { maskCanvas?.drawCircle(it.x * width, it.y * height, strokePaint.strokeWidth / 2f, dotPaint) }
             }
         }
         val maskPixels = IntArray(width * height)
         maskBitmap.getPixels(maskPixels, 0, width, 0, 0, width, height)
-        maskBitmap.recycle()
+        if (prebuiltMask == null) maskBitmap.recycle()
 
         val outPixels = sourcePixels.copyOf()
         val xs = tileStarts(width)
