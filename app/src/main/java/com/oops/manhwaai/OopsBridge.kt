@@ -340,6 +340,14 @@ class OopsBridge(
                     LamaInpaintingEngine.inpaint(context, page, emptyList(), emptyList(), 0.018f, pageMask)
                 }
                 cleaned = resultBitmap
+                val before = IntArray(page.width * page.height)
+                val after = IntArray(resultBitmap.width * resultBitmap.height)
+                page.getPixels(before, 0, page.width, 0, 0, page.width, page.height)
+                resultBitmap.getPixels(after, 0, resultBitmap.width, 0, 0, resultBitmap.width, resultBitmap.height)
+                val changedPixels = before.indices.count { before[it] != after[it] }
+                require(changedPixels > 0) {
+                    "تم اكتشاف النص لكن نتيجة التبييض لم تغيّر أي بكسل. لم تُحفظ الصفحة كمنظفة."
+                }
                 val output = ByteArrayOutputStream()
                 check(resultBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "تعذر حفظ نتيجة التنظيف" }
                 val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
@@ -351,6 +359,7 @@ class OopsBridge(
                     put("preservedOutsideBlocks", report.preservedOutside)
                     put("uncertainBlocks", report.uncertain)
                     put("maskedPixels", report.maskedPixels)
+                    put("changedPixels", changedPixels)
                 })
             } catch (e: Exception) {
                 deliver(callbackId, error(e))
