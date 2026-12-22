@@ -78,31 +78,41 @@ class OopsBridge(
         var stableAtBottom = 0
         var lastHeight = -1
 
-        for (iteration in 0 until 120) {
+        // Scan while scrolling, not just after the initial DOM load. Virtualized readers
+        // often remove earlier images from the DOM as later pages enter the viewport.
+        for (iteration in 0 until 180) {
             val raw = evaluateReader(
                 """(function(){
                     const root=document.scrollingElement||document.documentElement;
                     const urls=new Set();
-                    const add=u=>{if(!u)return;try{const v=new URL(u,location.href).href;if(/^https?:/i.test(v))urls.add(v)}catch(e){}};
-                    const nodes=Array.from(document.querySelectorAll('img,source,[data-src],[data-original],[data-lazy-src],[data-url],[data-image],[data-image-url],[data-page-url]'));
+                    const add=u=>{if(!u)return;try{const v=new URL(String(u).trim(),location.href).href;if(/^https?:/i.test(v))urls.add(v)}catch(e){}};
+                    const bestSrcset=raw=>{
+                      const entries=String(raw||'').split(',').map(s=>s.trim().split(/\\s+/)).filter(p=>p[0]);
+                      if(!entries.length)return;
+                      entries.sort((a,b)=>{
+                        const score=p=>{const d=p[1]||'1x',n=parseFloat(d)||1;return d.endsWith('w')?n:n*10000};
+                        return score(b)-score(a);
+                      });
+                      add(entries[0][0]);
+                    };
+                    const nodes=Array.from(document.querySelectorAll('img,source,[data-src],[data-original],[data-original-src],[data-lazy-src],[data-lazy],[data-url],[data-image-src],[data-page-src],[data-full-src],[data-zoom-image],[data-ll-src],[data-actualsrc],[data-bg],[data-background],[data-background-image],[data-page-url],[data-image-url]'));
                     nodes.forEach(i=>{
                       ['currentSrc','src'].forEach(k=>{try{add(i[k])}catch(e){}});
-                      ['src','data-src','data-original','data-lazy-src','data-url','data-image','data-image-url','data-page-url'].forEach(k=>add(i.getAttribute(k)));
-                      ['srcset','data-srcset'].forEach(k=>(i.getAttribute(k)||'').split(',').forEach(v=>add(v.trim().split(/\s+/)[0])));
+                      ['src','data-src','data-original','data-original-src','data-lazy-src','data-lazy','data-url','data-echo','data-ks-lazyload','data-cfsrc','data-image-src','data-page-src','data-full','data-full-src','data-zoom-image','data-ll-src','data-actualsrc','data-bg','data-background','data-background-image','data-page','data-image','data-page-url','data-image-url'].forEach(k=>add(i.getAttribute(k)));
+                      ['srcset','data-srcset','data-lazy-srcset'].forEach(k=>bestSrcset(i.getAttribute(k)));
                     });
-                    document.querySelectorAll('*').forEach(e=>{
-                      const bg=getComputedStyle(e).backgroundImage||'';
-                      const matches=bg.match(/url\(["']?([^"')]+)["']?\)/g)||[];
+                    document.querySelectorAll('[style]').forEach(e=>{
+                      const bg=getComputedStyle(e).backgroundImage||e.style.backgroundImage||'';
+                      const matches=bg.match(/url\\(["']?([^"')]+)["']?\\)/g)||[];
                       matches.forEach(v=>add(v.slice(4,-1).replace(/^["']|["']$/g,'')));
                     });
+                    const links=Array.from(document.querySelectorAll('a[href]')).map(a=>({url:a.href||'',text:(a.innerText||a.textContent||'').trim()})).filter(x=>x.url);
                     const images=Array.from(urls).map(url=>({url}));
-                    const links=Array.from(document.querySelectorAll('a[href]')).map(a=>({
-                      url:a.href||'',text:(a.innerText||a.textContent||'').trim()
-                    })).filter(x=>x.url);
                     return JSON.stringify({
                       height:Math.max(root.scrollHeight,document.body?document.body.scrollHeight:0),
                       top:root.scrollTop,viewport:window.innerHeight,
                       pending:Array.from(document.images).filter(i=>!i.complete).length,
+                      broken:Array.from(document.images).filter(i=>i.complete&&i.naturalWidth===0).length,
                       images:images,links:links,text:document.body?document.body.innerText:''
                     });
                 })()"""
@@ -126,24 +136,27 @@ class OopsBridge(
             val height = snapshot.optInt("height", 0)
             val top = snapshot.optInt("top", 0)
             val viewport = snapshot.optInt("viewport", 0).coerceAtLeast(1)
-            if (top + viewport >= height - 8 && height == lastHeight && snapshot.optInt("pending", 0) == 0) stableAtBottom++ else stableAtBottom = 0
+            val atBottom = top + viewport >= height - 8
+            if (atBottom && height == lastHeight && snapshot.optInt("pending", 0) == 0) stableAtBottom++ else stableAtBottom = 0
             lastHeight = height
-            if (stableAtBottom >= 3) break
+            if (stableAtBottom >= 4) break
+
             evaluateReader(
                 """(function(){
                   const root=document.scrollingElement||document.documentElement;
-                  root.scrollTop=Math.min(root.scrollHeight,root.scrollTop+Math.max(window.innerHeight*.85,500));
+                  const step=Math.max(window.innerHeight*.72,360);
+                  if(root.scrollTop+window.innerHeight<root.scrollHeight-4)root.scrollTop=Math.min(root.scrollHeight,root.scrollTop+step);
                   document.querySelectorAll('*').forEach(e=>{
                     if(e.clientHeight>80&&e.scrollHeight>e.clientHeight+120){
                       const s=getComputedStyle(e);
-                      if(s.overflowY==='auto'||s.overflowY==='scroll') e.scrollTop=Math.min(e.scrollHeight,e.scrollTop+Math.max(e.clientHeight*.8,400));
+                      if(s.overflowY==='auto'||s.overflowY==='scroll')e.scrollTop=Math.min(e.scrollHeight,e.scrollTop+Math.max(e.clientHeight*.72,320));
                     }
                   });
                   window.dispatchEvent(new Event('scroll'));
                   return true;
                 })()"""
             )
-            Thread.sleep(320)
+            Thread.sleep(260)
         }
         readerLoadLatch = null
         return ReaderSnapshot(imageUrls.toList(), anchors.map { it.key to it.value }, bodyText)
