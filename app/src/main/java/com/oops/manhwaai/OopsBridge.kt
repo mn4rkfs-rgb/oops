@@ -278,7 +278,7 @@ class OopsBridge(
                 recognizers.add(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS))
                 recognizers.add(TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()))
                 recognizers.add(TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()))
-                val boxes = ArrayList<Rect>()
+                val boxes = ArrayList<TextCleaningPipeline.TextBox>()
                 for (recognizer in recognizers) {
                     val result = Tasks.await(recognizer.process(input))
                     for (line in result.textBlocks.flatMap { it.lines }) {
@@ -290,22 +290,23 @@ class OopsBridge(
                         )
                         if (clipped.width() >= 4 && clipped.height() >= 4 &&
                             boxes.none { old ->
-                                val left = maxOf(old.left, clipped.left)
-                                val top = maxOf(old.top, clipped.top)
-                                val right = minOf(old.right, clipped.right)
-                                val bottom = minOf(old.bottom, clipped.bottom)
+                                val previous = old.rect
+                                val left = maxOf(previous.left, clipped.left)
+                                val top = maxOf(previous.top, clipped.top)
+                                val right = minOf(previous.right, clipped.right)
+                                val bottom = minOf(previous.bottom, clipped.bottom)
                                 val intersection = maxOf(0, right - left) * maxOf(0, bottom - top)
                                 intersection.toFloat() / maxOf(1, minOf(
-                                    old.width() * old.height(), clipped.width() * clipped.height()
+                                    previous.width() * previous.height(), clipped.width() * clipped.height()
                                 )) > 0.72f
                             }
-                        ) boxes.add(clipped)
+                        ) boxes.add(TextCleaningPipeline.TextBox(clipped, line.text))
                     }
                 }
                 require(boxes.isNotEmpty()) {
                     "لم يتمكن OCR من اكتشاف نص في هذه الصفحة. جرّبي صورة أوضح."
                 }
-                val built = TextCleaningPipeline.buildMask(page, boxes)
+                val built = TextCleaningPipeline.buildMaskWithText(page, boxes)
                 val pageMask = built.first
                 mask = pageMask
                 val report = built.second
