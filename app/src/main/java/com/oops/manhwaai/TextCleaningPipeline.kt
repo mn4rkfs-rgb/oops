@@ -27,7 +27,7 @@ object TextCleaningPipeline {
         val maskedPixels: Int
     )
 
-    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int, val inside: BooleanArray)
+    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int, val imageWidth: Int, val inside: BooleanArray)
 
     fun buildMask(source: Bitmap, boxes: List<Rect>): Pair<Bitmap, Report> =
         buildMaskWithText(source, boxes.map { TextBox(it, "") })
@@ -71,8 +71,11 @@ object TextCleaningPipeline {
                 for (index in outsidePart) mask[index] = Color.WHITE
                 continue
             }
-            val part = segmentGlyphs(pixels, w, h, box, region)
-            if (part == null || part.isEmpty()) {
+            // For a validated speech bubble, erase the complete OCR line box.
+            // Glyph-only thresholding can miss pale/outlined lettering and leave
+            // the page looking unchanged even though OCR reported success.
+            val part = bubbleTextBoxMask(box, region)
+            if (part.isEmpty()) {
                 uncertain++
                 continue
             }
@@ -325,7 +328,23 @@ object TextCleaningPipeline {
                 inside[y * rw + x] = true
             }
         }
-        return Region(x0, y0, rw, rh, inside)
+        return Region(x0, y0, rw, rh, imageW, inside)
+    }
+
+    private fun bubbleTextBoxMask(box: Rect, region: Region): IntArray {
+        val left = max(region.x, box.left)
+        val top = max(region.y, box.top)
+        val right = min(region.x + region.width, box.right)
+        val bottom = min(region.y + region.height, box.bottom)
+        if (right <= left || bottom <= top) return intArrayOf()
+        val result = ArrayList<Int>((right - left) * (bottom - top))
+        for (y in top until bottom) {
+            for (x in left until right) {
+                val local = (y - region.y) * region.width + (x - region.x)
+                if (region.inside[local]) result.add(y * region.imageWidth + x)
+            }
+        }
+        return result.toIntArray()
     }
 
     private fun isKoreanSoundEffect(text: String): Boolean {
@@ -343,7 +362,7 @@ object TextCleaningPipeline {
         val rh = y1 - y0
         if (rw < 3 || rh < 3) return null
         // Outside-bubble text is segmented by glyph pixels only; no polygon wipe fallback.
-        val region = Region(x0, y0, rw, rh, BooleanArray(rw * rh) { true })
+        val region = Region(x0, y0, rw, rh, imageW, BooleanArray(rw * rh) { true })
         return segmentGlyphs(p, imageW, imageH, box, region, allowFlatFallback = false)
     }
 
