@@ -21,6 +21,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
+import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -81,10 +82,20 @@ class OopsBridge(
             val raw = evaluateReader(
                 """(function(){
                     const root=document.scrollingElement||document.documentElement;
-                    const images=Array.from(document.querySelectorAll('img')).map(i=>({
-                      url:i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-original')||i.getAttribute('data-lazy-src')||'',
-                      w:i.naturalWidth||i.width||0,h:i.naturalHeight||i.height||0
-                    })).filter(x=>x.url&&x.w>=80&&x.h>=80);
+                    const urls=new Set();
+                    const add=u=>{if(!u)return;try{const v=new URL(u,location.href).href;if(/^https?:/i.test(v))urls.add(v)}catch(e){}};
+                    const nodes=Array.from(document.querySelectorAll('img,source,[data-src],[data-original],[data-lazy-src],[data-url],[data-image],[data-image-url],[data-page-url]'));
+                    nodes.forEach(i=>{
+                      ['currentSrc','src'].forEach(k=>{try{add(i[k])}catch(e){}});
+                      ['src','data-src','data-original','data-lazy-src','data-url','data-image','data-image-url','data-page-url'].forEach(k=>add(i.getAttribute(k)));
+                      ['srcset','data-srcset'].forEach(k=>(i.getAttribute(k)||'').split(',').forEach(v=>add(v.trim().split(/\\s+/)[0])));
+                    });
+                    document.querySelectorAll('*').forEach(e=>{
+                      const bg=getComputedStyle(e).backgroundImage||'';
+                      const matches=bg.match(/url\\(["']?([^"')]+)["']?\\)/g)||[];
+                      matches.forEach(v=>add(v.slice(4,-1).replace(/^["']|["']$/g,'')));
+                    });
+                    const images=Array.from(urls).map(url=>({url}));
                     const links=Array.from(document.querySelectorAll('a[href]')).map(a=>({
                       url:a.href||'',text:(a.innerText||a.textContent||'').trim()
                     })).filter(x=>x.url);
@@ -445,23 +456,40 @@ class OopsBridge(
                                 .any(lower::contains)
                         }
                     val pageArray = JSONArray()
-                    candidateUrls.take(250).forEachIndexed { index, imageUrl ->
-                        try {
-                            val image = fetchImage(imageUrl, chapter.url)
-                            require(image.width >= 80 && image.height >= 80) { "Image is too small to be a comic page" }
-                            totalBytes += image.bytes.size
-                            require(totalBytes <= 80L * 1024 * 1024) {
-                                "Import reached the 80 MB safety limit. Import fewer chapters at a time."
-                            }
-                            pageArray.put(JSONObject().apply {
-                                put("name", "Page ${index + 1}")
-                                put("width", image.width)
-                                put("height", image.height)
-                                put("dataUrl", "data:${image.mime};base64," + Base64.encodeToString(image.bytes, Base64.NO_WRAP))
+                    // Fetch a few pages concurrently instead of waiting on every image serially.
+                    val pool = Executors.newFixedThreadPool(4)
+                    try {
+                        val futures = candidateUrls.take(250).map { imageUrl ->
+                            pool.submit(Callable {
+                                runCatching {
+                                    val image = fetchImage(imageUrl, chapter.url)
+                                    if (image.width < 80 || image.height < 80) null else image
+                                }.getOrNull()
                             })
-                        } catch (_: Exception) {
-                            rejectedImages++
                         }
+                        futures.forEach { future ->
+                            try {
+                                val image = future.get(20, TimeUnit.SECONDS)
+                                if (image == null) {
+                                    rejectedImages++
+                                } else {
+                                    totalBytes += image.bytes.size
+                                    require(totalBytes <= 80L * 1024 * 1024) {
+                                        "Import reached the 80 MB safety limit. Import fewer chapters at a time."
+                                    }
+                                    pageArray.put(JSONObject().apply {
+                                        put("name", "Page ${pageArray.length() + 1}")
+                                        put("width", image.width)
+                                        put("height", image.height)
+                                        put("dataUrl", "data:${image.mime};base64," + Base64.encodeToString(image.bytes, Base64.NO_WRAP))
+                                    })
+                                }
+                            } catch (_: Exception) {
+                                rejectedImages++
+                            }
+                        }
+                    } finally {
+                        pool.shutdownNow()
                     }
                     if (candidateUrls.size > 250) {
                         error("A chapter contains more than 250 image candidates. Split the import into smaller parts.")
@@ -513,8 +541,8 @@ class OopsBridge(
         require(url.protocol == "https" || url.protocol == "http") { "Unsupported image URL" }
         val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
             instanceFollowRedirects = true
-            connectTimeout = 15000
-            readTimeout = 25000
+            connectTimeout = 10000
+            readTimeout = 15000
             setRequestProperty("User-Agent", "oops-Reader/1.0")
             setRequestProperty("Referer", referer)
             setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
