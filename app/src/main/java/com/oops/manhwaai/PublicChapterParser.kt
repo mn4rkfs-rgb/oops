@@ -14,7 +14,7 @@ object PublicChapterParser {
     data class Page(val url: String, val order: Int)
 
     private val blockedWords = listOf("login", "sign-in", "subscribe", "subscription", "premium", "paywall", "checkout", "register")
-    private val excludedHints = listOf("logo", "avatar", "icon", "banner", "sprite", "placeholder", "loading", "profile", "cover", "blank", "spacer", "pixel", "tracking")
+    private val excludedFileNames = listOf("logo", "avatar", "icon", "banner", "sprite", "placeholder", "loading", "profile", "blank", "spacer", "pixel", "tracking")
 
     fun parseIndex(baseUrl: String, html: String): List<Chapter> {
         val base = URI(baseUrl)
@@ -45,40 +45,53 @@ object PublicChapterParser {
         val seen = LinkedHashSet<String>()
         val candidates = ArrayList<String>()
         fun add(raw: String) {
-            val value = raw.trim().substringBefore(" ").trim().trim('"', '\'')
-            if (value.isBlank() || value.startsWith("data:", true) || value.startsWith("javascript:", true)) return
+            val value = raw.trim().substringBefore(Regex("\\s+(?=[0-9.]+[wx]($|\\s))")).trim().trim('"', '\\'')
+            if (value.isBlank() || value.startsWith("data:", true) || value.startsWith("javascript:", true) || value.startsWith("blob:", true)) return
             val resolved = runCatching { URI(baseUrl).resolve(value).normalize().toString() }.getOrNull() ?: return
             val uri = runCatching { URI(resolved) }.getOrNull() ?: return
             if (uri.scheme !in listOf("http", "https")) return
-            val lower = resolved.lowercase(Locale.ROOT)
-            if (excludedHints.any { lower.contains(it) }) return
+            val fileName = uri.path.orEmpty().substringAfterLast('/').substringBefore('?').lowercase(Locale.ROOT)
+            if (excludedFileNames.any { hint -> fileName.matches(Regex("^" + Regex.escape(hint) + "([._-].*)?$")) }) return
             if (seen.add(resolved)) candidates.add(resolved)
         }
         fun addSrcset(raw: String) {
-            raw.split(',').forEach { item -> add(item.trim().substringBefore(Regex("\\s+").find(item)?.value ?: " ")) }
+            // srcset entries are alternate resolutions of ONE image, not separate pages.
+            val options = raw.split(',')
+                .mapNotNull { item ->
+                    val parts = item.trim().split(Regex("\\s+"))
+                    val url = parts.firstOrNull()?.trim().orEmpty()
+                    if (url.isBlank()) return@mapNotNull null
+                    val descriptor = parts.getOrNull(1).orEmpty()
+                    val score = when {
+                        descriptor.endsWith("w") -> descriptor.dropLast(1).toDoubleOrNull() ?: 1.0
+                        descriptor.endsWith("x") -> (descriptor.dropLast(1).toDoubleOrNull() ?: 1.0) * 10000.0
+                        else -> 1.0
+                    }
+                    url to score
+                }
+            options.maxByOrNull { it.second }?.first?.let(::add)
         }
 
-        doc.select("img, picture source, [style], [data-bg], [data-background], [data-background-image]").forEach { el ->
-            listOf("data-src", "data-original", "data-lazy-src", "data-url", "data-echo", "data-ks-lazyload", "data-cfsrc", "src").forEach { key ->
-                if (el.hasAttr(key)) add(el.attr(key))
-            }
+        doc.select("img, picture source, [style], [data-bg], [data-background], [data-background-image], [data-page], [data-image], [data-page-url], [data-image-url]").forEach { el ->
+            listOf(
+                "data-src", "data-original", "data-original-src", "data-lazy-src", "data-lazy", "data-url",
+                "data-echo", "data-ks-lazyload", "data-cfsrc", "data-image-src", "data-page-src",
+                "data-full", "data-full-src", "data-zoom-image", "data-ll-src", "data-actualsrc", "src"
+            ).forEach { key -> if (el.hasAttr(key)) add(el.attr(key)) }
             listOf("srcset", "data-srcset", "data-lazy-srcset").forEach { key -> if (el.hasAttr(key)) addSrcset(el.attr(key)) }
-            listOf("data-bg", "data-background", "data-background-image").forEach { key ->
+            listOf("data-bg", "data-background", "data-background-image", "data-page", "data-image", "data-page-url", "data-image-url").forEach { key ->
                 if (el.hasAttr(key)) add(el.attr(key))
             }
-            val inlineStyle = el.attr("style")
-            Regex("""url\(["']?([^"')]+)["']?\)""").findAll(inlineStyle).forEach { match ->
+            Regex("""url\(["']?([^"')]+)["']?\)""").findAll(el.attr("style")).forEach { match ->
                 match.groupValues.getOrNull(1)?.let(::add)
             }
         }
 
-        // Some readers serialize the public image manifest into script/data attributes.
-        val jsonImage = Regex("(?i)(?:https?:)?//[^\\s\\\"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s\\\"'<>]*)?|(?:/|\\./)[^\\s\\\"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s\\\"'<>]*)?")
+        // Public image lists are sometimes embedded in JSON or inline JavaScript.
+        val jsonImage = Regex("(?i)(?:https?:)?//[^\\s\\\\"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s\\\\"'<>]*)?|(?:/|\\./)[^\\s\\\\"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s\\\\"'<>]*)?")
         doc.select("script").forEach { script ->
-            jsonImage.findAll(script.data().ifBlank { script.html() }).forEach { match -> add(match.value.replace("\\\\/", "/")) }
-        }
-        doc.select("[data-page], [data-image], [data-page-url], [data-image-url]").forEach { el ->
-            listOf("data-page", "data-image", "data-page-url", "data-image-url").forEach { key -> if (el.hasAttr(key)) add(el.attr(key)) }
+            jsonImage.findAll(script.data().ifBlank { script.html() })
+                .forEach { match -> add(match.value.replace("\\\\/", "/")) }
         }
 
         return candidates.mapIndexed { index, url -> Page(url, index) }
