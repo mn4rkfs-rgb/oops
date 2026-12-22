@@ -286,7 +286,7 @@ class OopsBridge(
                         val r = line.boundingBox ?: continue
                         val clipped = Rect(
                             r.left.coerceAtLeast(0), r.top.coerceAtLeast(0),
-                            r.right.coerceAtMost(source.width), r.bottom.coerceAtMost(source.height)
+                            r.right.coerceAtMost(page.width), r.bottom.coerceAtMost(page.height)
                         )
                         if (clipped.width() >= 4 && clipped.height() >= 4 &&
                             boxes.none { old ->
@@ -312,11 +312,12 @@ class OopsBridge(
                 require(report.maskedPixels > 0 && report.acceptedBubbles > 0) {
                     "لم يتم التأكد من وجود نص داخل فقاعات مغلقة؛ تم ترك الصفحة دون تغيير لحماية الرسم والمؤثرات."
                 }
-                cleaned = runBlocking {
-                    LamaInpaintingEngine.inpaint(context, source, emptyList(), emptyList(), 0.018f, pageMask)
+                val resultBitmap = runBlocking {
+                    LamaInpaintingEngine.inpaint(context, page, emptyList(), emptyList(), 0.018f, pageMask)
                 }
+                cleaned = resultBitmap
                 val output = ByteArrayOutputStream()
-                check(cleaned.compress(Bitmap.CompressFormat.PNG, 100, output)) { "تعذر حفظ نتيجة التنظيف" }
+                check(resultBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "تعذر حفظ نتيجة التنظيف" }
                 val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
                 deliver(callbackId, JSONObject().apply {
                     put("ok", true)
