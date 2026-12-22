@@ -310,8 +310,8 @@ class OopsBridge(
                 val pageMask = built.first
                 mask = pageMask
                 val report = built.second
-                require(report.maskedPixels > 0 && report.acceptedBubbles > 0) {
-                    "لم يتم التأكد من وجود نص داخل فقاعات مغلقة؛ تم ترك الصفحة دون تغيير لحماية الرسم والمؤثرات."
+                require(report.maskedPixels > 0) {
+                    "لم يتم العثور على حروف قابلة للفصل بأمان. تم الحفاظ على الصفحة دون تغيير."
                 }
                 val resultBitmap = runBlocking {
                     LamaInpaintingEngine.inpaint(context, page, emptyList(), emptyList(), 0.018f, pageMask)
