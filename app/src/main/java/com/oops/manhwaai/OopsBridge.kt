@@ -463,54 +463,49 @@ class OopsBridge(
                         PublicChapterParser.parsePages(chapter.url, rawChapter).map { it.url }
                     } else emptyList()
                     val candidateUrls = (rendered.imageUrls + staticPages).distinct()
-                        .filterNot { url ->
-                            val lower = url.lowercase()
-                            listOf("logo", "avatar", "icon", "banner", "sprite", "placeholder", "loading", "profile", "cover", "blank", "spacer", "pixel", "tracking")
-                                .any(lower::contains)
-                        }
+                        .filterNot(::isDecorativeCandidate)
                     require(candidateUrls.size <= 250) {
                         "A chapter contains more than 250 image candidates. Split the import into smaller parts."
                     }
                     val pageArray = JSONArray()
-                    // Fetch concurrently, but enforce one chapter-wide deadline (not 20 seconds per image).
+                    // Consume completed downloads immediately, then restore DOM order.
+                    // A slow first URL must not block the other page images.
+                    data class IndexedImage(val index: Int, val image: FetchedImage?)
                     val pool = Executors.newFixedThreadPool(4)
+                    val completion = java.util.concurrent.ExecutorCompletionService<IndexedImage>(pool)
                     val chapterDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(145)
+                    val downloaded = arrayOfNulls<FetchedImage>(candidateUrls.size)
+                    var finished = 0
                     try {
-                        val futures = candidateUrls.map { imageUrl ->
-                            pool.submit(Callable {
-                                runCatching {
+                        candidateUrls.forEachIndexed { index, imageUrl ->
+                            completion.submit(Callable {
+                                IndexedImage(index, runCatching {
                                     val image = fetchImage(imageUrl, chapter.url)
                                     if (image.width < 80 || image.height < 80) null else image
-                                }.getOrNull()
+                                }.getOrNull())
                             })
                         }
-                        futures.forEach { future ->
-                            try {
-                                val remaining = chapterDeadline - System.nanoTime()
-                                if (remaining <= 0L) {
-                                    future.cancel(true)
-                                    rejectedImages++
-                                    return@forEach
-                                }
-                                val image = future.get(minOf(remaining, TimeUnit.SECONDS.toNanos(20)), TimeUnit.NANOSECONDS)
-                                if (image == null) {
-                                    rejectedImages++
-                                } else {
-                                    totalBytes += image.bytes.size
-                                    require(totalBytes <= 80L * 1024 * 1024) {
-                                        "Import reached the 80 MB safety limit. Import fewer chapters at a time."
-                                    }
-                                    pageArray.put(JSONObject().apply {
-                                        put("name", "Page ${pageArray.length() + 1}")
-                                        put("width", image.width)
-                                        put("height", image.height)
-                                        put("dataUrl", "data:${image.mime};base64," + Base64.encodeToString(image.bytes, Base64.NO_WRAP))
-                                    })
-                                }
-                            } catch (_: Exception) {
-                                future.cancel(true)
-                                rejectedImages++
+                        while (finished < candidateUrls.size) {
+                            val remaining = chapterDeadline - System.nanoTime()
+                            if (remaining <= 0L) break
+                            val future = completion.poll(remaining, TimeUnit.NANOSECONDS) ?: break
+                            finished++
+                            val result = runCatching { future.get() }.getOrNull()
+                            if (result?.image == null) rejectedImages++
+                            else downloaded[result.index] = result.image
+                        }
+                        rejectedImages += candidateUrls.size - finished
+                        downloaded.filterNotNull().forEach { image ->
+                            totalBytes += image.bytes.size
+                            require(totalBytes <= 80L * 1024 * 1024) {
+                                "Import reached the 80 MB safety limit. Import fewer chapters at a time."
                             }
+                            pageArray.put(JSONObject().apply {
+                                put("name", "Page ${pageArray.length() + 1}")
+                                put("width", image.width)
+                                put("height", image.height)
+                                put("dataUrl", "data:${image.mime};base64," + Base64.encodeToString(image.bytes, Base64.NO_WRAP))
+                            })
                         }
                     } finally {
                         pool.shutdownNow()
@@ -537,6 +532,13 @@ class OopsBridge(
                 deliver(callbackId, error(e))
             }
         }
+    }
+
+    private fun isDecorativeCandidate(address: String): Boolean {
+        val fileName = runCatching { java.net.URI(address).path.orEmpty().substringAfterLast('/') }
+            .getOrDefault("").lowercase()
+        return Regex("^(logo|avatar|icon|banner|sprite|placeholder|loading|profile|blank|spacer|pixel|tracking)([-_.].*)?$")
+            .matches(fileName)
     }
 
     private fun fetchHtml(address: String): String {
