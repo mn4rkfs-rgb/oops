@@ -274,33 +274,53 @@ class OopsBridge(
                 require(page.width.toLong() * page.height <= 20_000_000L) {
                     "هذه الصفحة أكبر من حد التنظيف الآمن (20 ميغابكسل)"
                 }
-                val input = InputImage.fromBitmap(page, 0)
-                recognizers.add(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS))
-                recognizers.add(TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()))
-                recognizers.add(TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()))
                 val boxes = ArrayList<TextCleaningPipeline.TextBox>()
-                for (recognizer in recognizers) {
-                    val result = Tasks.await(recognizer.process(input))
-                    for (line in result.textBlocks.flatMap { it.lines }) {
-                        if (line.text.isBlank()) continue
-                        val r = line.boundingBox ?: continue
-                        val clipped = Rect(
-                            r.left.coerceAtLeast(0), r.top.coerceAtLeast(0),
-                            r.right.coerceAtMost(page.width), r.bottom.coerceAtMost(page.height)
-                        )
-                        if (clipped.width() >= 4 && clipped.height() >= 4 &&
-                            boxes.none { old ->
-                                val previous = old.rect
-                                val left = maxOf(previous.left, clipped.left)
-                                val top = maxOf(previous.top, clipped.top)
-                                val right = minOf(previous.right, clipped.right)
-                                val bottom = minOf(previous.bottom, clipped.bottom)
-                                val intersection = maxOf(0, right - left) * maxOf(0, bottom - top)
-                                intersection.toFloat() / maxOf(1, minOf(
-                                    previous.width() * previous.height(), clipped.width() * clipped.height()
-                                )) > 0.72f
+                val sliceHeight = 1400
+                val overlap = 160
+                val starts = LinkedHashSet<Int>()
+                if (page.height <= sliceHeight) {
+                    starts.add(0)
+                } else {
+                    var top = 0
+                    while (top + sliceHeight < page.height) {
+                        starts.add(top)
+                        top += sliceHeight - overlap
+                    }
+                    starts.add((page.height - sliceHeight).coerceAtLeast(0))
+                }
+                for (top in starts) {
+                    val height = minOf(sliceHeight, page.height - top)
+                    val slice = Bitmap.createBitmap(page, 0, top, page.width, height)
+                    try {
+                        val input = InputImage.fromBitmap(slice, 0)
+                        for (recognizer in recognizers) {
+                            val result = Tasks.await(recognizer.process(input))
+                            for (line in result.textBlocks.flatMap { it.lines }) {
+                                if (line.text.isBlank()) continue
+                                val r = line.boundingBox ?: continue
+                                val clipped = Rect(
+                                    r.left.coerceAtLeast(0),
+                                    (r.top + top).coerceAtLeast(0),
+                                    r.right.coerceAtMost(page.width),
+                                    (r.bottom + top).coerceAtMost(page.height)
+                                )
+                                if (clipped.width() >= 4 && clipped.height() >= 4 &&
+                                    boxes.none { old ->
+                                        val previous = old.rect
+                                        val left = maxOf(previous.left, clipped.left)
+                                        val upper = maxOf(previous.top, clipped.top)
+                                        val right = minOf(previous.right, clipped.right)
+                                        val bottom = minOf(previous.bottom, clipped.bottom)
+                                        val intersection = maxOf(0, right - left) * maxOf(0, bottom - upper)
+                                        intersection.toFloat() / maxOf(1, minOf(
+                                            previous.width() * previous.height(), clipped.width() * clipped.height()
+                                        )) > 0.72f
+                                    }
+                                ) boxes.add(TextCleaningPipeline.TextBox(clipped, line.text))
                             }
-                        ) boxes.add(TextCleaningPipeline.TextBox(clipped, line.text))
+                        }
+                    } finally {
+                        slice.recycle()
                     }
                 }
                 require(boxes.isNotEmpty()) {
