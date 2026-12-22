@@ -58,7 +58,7 @@ object PublicChapterParser {
             raw.split(',').forEach { item -> add(item.trim().substringBefore(Regex("\\s+").find(item)?.value ?: " ")) }
         }
 
-        doc.select("img, picture source").forEach { el ->
+        doc.select("img, picture source, [style], [data-bg], [data-background], [data-background-image]").forEach { el ->
             listOf("data-src", "data-original", "data-lazy-src", "data-url", "data-echo", "data-ks-lazyload", "data-cfsrc", "src").forEach { key ->
                 if (el.hasAttr(key)) add(el.attr(key))
             }
