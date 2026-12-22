@@ -67,7 +67,7 @@ object PublicChapterParser {
                 if (el.hasAttr(key)) add(el.attr(key))
             }
             val inlineStyle = el.attr("style")
-            Regex("""url\\(["']?([^"')]+)["']?\\)""").findAll(inlineStyle).forEach { match ->
+            Regex("""url\(["']?([^"')]+)["']?\)""").findAll(inlineStyle).forEach { match ->
                 match.groupValues.getOrNull(1)?.let(::add)
             }
         }
