@@ -119,7 +119,7 @@ object LamaInpaintingEngine {
                 try {
                     val inputs = mapOf("image" to imageTensor, "mask" to maskTensor)
                     activeSession.run(inputs).use { result ->
-                        val outputTensor = result[0].value as OnnxTensor
+                        val outputTensor = result[0] as OnnxTensor
                         val outputBuffer = outputTensor.floatBuffer
                         outputBuffer.rewind()
                         val output = FloatArray(3 * pixelCount)
