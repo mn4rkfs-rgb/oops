@@ -260,6 +260,82 @@ class OopsBridge(
         }
     }
 
+    /** Full automatic OCR -> bubble-aware mask -> LaMa cleaning for one page. */
+    @JavascriptInterface
+    fun cleanAuto(dataUrl: String, callbackId: String) {
+        worker.execute {
+            var source: Bitmap? = null
+            var cleaned: Bitmap? = null
+            var mask: Bitmap? = null
+            val recognizers = mutableListOf<com.google.mlkit.vision.text.TextRecognizer>()
+            try {
+                source = decode(dataUrl)
+                require(source.width.toLong() * source.height <= 20_000_000L) {
+                    "هذه الصفحة أكبر من حد التنظيف الآمن (20 ميغابكسل)"
+                }
+                val input = InputImage.fromBitmap(source, 0)
+                recognizers.add(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS))
+                recognizers.add(TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()))
+                recognizers.add(TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()))
+                val boxes = ArrayList<Rect>()
+                for (recognizer in recognizers) {
+                    val result = Tasks.await(recognizer.process(input))
+                    for (line in result.textBlocks.flatMap { it.lines }) {
+                        if (line.text.isBlank()) continue
+                        val r = line.boundingBox ?: continue
+                        val clipped = Rect(
+                            r.left.coerceAtLeast(0), r.top.coerceAtLeast(0),
+                            r.right.coerceAtMost(source.width), r.bottom.coerceAtMost(source.height)
+                        )
+                        if (clipped.width() >= 4 && clipped.height() >= 4 &&
+                            boxes.none { old ->
+                                val left = maxOf(old.left, clipped.left)
+                                val top = maxOf(old.top, clipped.top)
+                                val right = minOf(old.right, clipped.right)
+                                val bottom = minOf(old.bottom, clipped.bottom)
+                                val intersection = maxOf(0, right - left) * maxOf(0, bottom - top)
+                                intersection.toFloat() / maxOf(1, minOf(
+                                    old.width() * old.height(), clipped.width() * clipped.height()
+                                )) > 0.72f
+                            }
+                        ) boxes.add(clipped)
+                    }
+                }
+                require(boxes.isNotEmpty()) {
+                    "لم يتمكن OCR من اكتشاف نص في هذه الصفحة. جرّبي صورة أوضح."
+                }
+                val built = TextCleaningPipeline.buildMask(source, boxes)
+                mask = built.first
+                val report = built.second
+                require(report.maskedPixels > 0 && report.acceptedBubbles > 0) {
+                    "لم يتم التأكد من وجود نص داخل فقاعات مغلقة؛ تم ترك الصفحة دون تغيير لحماية الرسم والمؤثرات."
+                }
+                cleaned = runBlocking {
+                    LamaInpaintingEngine.inpaint(context, source, emptyList(), emptyList(), 0.018f, mask)
+                }
+                val output = ByteArrayOutputStream()
+                check(cleaned.compress(Bitmap.CompressFormat.PNG, 100, output)) { "تعذر حفظ نتيجة التنظيف" }
+                val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                deliver(callbackId, JSONObject().apply {
+                    put("ok", true)
+                    put("dataUrl", "data:image/png;base64,$encoded")
+                    put("detectedTextLines", boxes.size)
+                    put("bubbleBlocks", report.acceptedBubbles)
+                    put("preservedOutsideBlocks", report.preservedOutside)
+                    put("uncertainBlocks", report.uncertain)
+                    put("maskedPixels", report.maskedPixels)
+                })
+            } catch (e: Exception) {
+                deliver(callbackId, error(e))
+            } finally {
+                recognizers.forEach { runCatching { it.close() } }
+                mask?.recycle()
+                cleaned?.recycle()
+                source?.recycle()
+            }
+        }
+    }
+
     @JavascriptInterface
     fun saveFile(base64: String, fileName: String, mimeType: String, callbackId: String) {
         worker.execute {
