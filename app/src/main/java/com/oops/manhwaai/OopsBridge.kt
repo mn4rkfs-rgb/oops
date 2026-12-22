@@ -63,66 +63,6 @@ class OopsBridge(
         return runCatching { JSONTokener(raw).nextValue() as? String ?: raw }.getOrDefault(raw)
     }
 
-    /**
-     * MangaHub keeps the complete page manifest in its chapter GraphQL response.
-     * The rendered DOM may expose only the first lazy-loaded images, so prefer the
-     * site's own public chapter manifest when it is available. This uses the
-     * current WebView session cookies and does not bypass sign-in/paywall checks.
-     */
-    private fun fetchMangaHubImageManifest(address: String): List<String> {
-        val uri = runCatching { java.net.URI(address) }.getOrNull() ?: return emptyList()
-        if (!uri.host.orEmpty().lowercase().endsWith("mangahub.io")) return emptyList()
-        val parts = uri.path.trim('/').split('/')
-        if (parts.size < 3 || parts[0] != "chapter") return emptyList()
-
-        val launch = """(function(){
-            if (window.__oopsMhubManifestState === 'pending' || window.__oopsMhubManifestState === 'done') return true;
-            window.__oopsMhubManifestState = 'pending';
-            const slug = window.CURRENT_MANGA_SLUG || location.pathname.split('/')[2];
-            const rawNumber = location.pathname.split('/')[3] || '';
-            const number = rawNumber.replace(/^chapter-/, '');
-            if (!slug || !/^\\d+(?:\\.\\d+)?$/.test(number)) {
-                window.__oopsMhubManifestState = 'error';
-                return true;
-            }
-            const cookie = document.cookie.match(/(?:^|;\\s*)mhub_access=([^;]+)/);
-            const access = cookie ? decodeURIComponent(cookie[1]) : '';
-            const query = '{chapter(x:m01,slug:"' + slug.replace(/["\\\\]/g,'') + '",number:' + number + '){pages}}';
-            fetch('https://api.mghcdn.com/graphql', {
-                method:'POST',
-                credentials:'include',
-                headers:{'Content-Type':'application/json','x-mhub-access':access},
-                body:JSON.stringify({query})
-            }).then(r=>{if(!r.ok) throw new Error('HTTP '+r.status); return r.json();})
-              .then(data=>{
-                const raw = data && data.data && data.data.chapter && data.data.chapter.pages;
-                const manifest = typeof raw === 'string' ? JSON.parse(raw) : (typeof raw === 'object' ? raw : null);
-                if (!manifest || !Array.isArray(manifest.i) || !manifest.p) throw new Error('No page manifest');
-                window.__oopsMhubManifest = manifest.i.map(name=>'https://imgx.mghcdn.com/'+manifest.p+name);
-                window.__oopsMhubManifestState = 'done';
-              }).catch(()=>{window.__oopsMhubManifestState='error';});
-            return true;
-        })()"""
-        runCatching { evaluateReader(launch) }.getOrNull() ?: return emptyList()
-        repeat(24) {
-            val raw = runCatching {
-                evaluateReader("""(function(){return JSON.stringify({state:window.__oopsMhubManifestState||'',urls:window.__oopsMhubManifest||[]})})()""")
-            }.getOrNull()
-            if (!raw.isNullOrBlank()) {
-                val state = runCatching { JSONObject(raw) }.getOrNull()
-                if (state?.optString("state") == "done") {
-                    val array = state.optJSONArray("urls") ?: JSONArray()
-                    return (0 until array.length()).mapNotNull { index ->
-                        array.optString(index).takeIf { it.startsWith("https://imgx.mghcdn.com/") }
-                    }.distinct()
-                }
-                if (state?.optString("state") == "error") return emptyList()
-            }
-            Thread.sleep(250)
-        }
-        return emptyList()
-    }
-
     private fun snapshotReaderPage(address: String): ReaderSnapshot {
         val loaded = CountDownLatch(1)
         readerLoadLatch = loaded
@@ -133,9 +73,6 @@ class OopsBridge(
         check(loaded.await(45, TimeUnit.SECONDS)) { "Reader page did not finish loading in time" }
 
         val imageUrls = LinkedHashSet<String>()
-        // Fetch the authoritative page list first for MangaHub; DOM lazy-loading
-        // can otherwise expose only the first handful of chapter images.
-        imageUrls.addAll(fetchMangaHubImageManifest(address))
         val anchors = LinkedHashMap<String, String>()
         var bodyText = ""
         var stableAtBottom = 0
