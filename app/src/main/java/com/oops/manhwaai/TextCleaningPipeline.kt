@@ -111,42 +111,34 @@ object TextCleaningPipeline {
         val n = rw * rh
         val seen = BooleanArray(n)
         val queue = IntArray(n)
-        val components = ArrayList<BooleanArray>()
+        val merged = BooleanArray(n)
         val bx0 = box.left - x0
         val by0 = box.top - y0
         val bx1 = box.right - x0
         val by1 = box.bottom - y0
         val base = medianColor(seeds.map { idx -> p[(y0 + idx / rw) * imageWidth + x0 + idx % rw] })
-        val tolerance = 24f
-        var total = 0
         for (seed in seeds) {
             if (seen[seed]) continue
             val seedColor = p[(y0 + seed / rw) * imageWidth + x0 + seed % rw]
             if (colorDistance(seedColor, base) > 34f) continue
-            val component = BooleanArray(n)
             var head = 0
             var tail = 0
             queue[tail++] = seed
             seen[seed] = true
             while (head < tail) {
                 val idx = queue[head++]
-                component[idx] = true
+                merged[idx] = true
                 val x = idx % rw
                 val y = idx / rw
                 val current = p[(y0 + y) * imageWidth + x0 + x]
-                if (x > 0) tail = addColour(idx - 1, current, p, imageWidth, x0, y0, rw, seen, queue, tail, tolerance)
-                if (x + 1 < rw) tail = addColour(idx + 1, current, p, imageWidth, x0, y0, rw, seen, queue, tail, tolerance)
-                if (y > 0) tail = addColour(idx - rw, current, p, imageWidth, x0, y0, rw, seen, queue, tail, tolerance)
-                if (y + 1 < rh) tail = addColour(idx + rw, current, p, imageWidth, x0, y0, rw, seen, queue, tail, tolerance)
+                if (x > 0) tail = addColour(idx - 1, current, p, imageWidth, x0, y0, rw, seen, queue, tail, 24f)
+                if (x + 1 < rw) tail = addColour(idx + 1, current, p, imageWidth, x0, y0, rw, seen, queue, tail, 24f)
+                if (y > 0) tail = addColour(idx - rw, current, p, imageWidth, x0, y0, rw, seen, queue, tail, 24f)
+                if (y + 1 < rh) tail = addColour(idx + rw, current, p, imageWidth, x0, y0, rw, seen, queue, tail, 24f)
             }
-            total += tail
-            if (tail > 0) components.add(component)
-            if (total > n * .8f) break
         }
-        if (components.isEmpty()) return null
-        val merged = BooleanArray(n)
-        components.forEach { c -> for (i in c.indices) if (c[i]) merged[i] = true }
-        return validateRegion(merged, rw, rh, x0, y0, box, false)
+        if (merged.none { it }) return null
+        return validateRegion(merged, rw, rh, x0, y0, box, false, imageWidth, p.size / imageWidth)
     }
 
     private fun addColour(
@@ -217,7 +209,7 @@ object TextCleaningPipeline {
             // If the supposed bubble interior reaches the analysis-window edge, it is open.
             if (touchesWindowEdge(merged, rw, rh, x0, y0, imageWidth, p.size / imageWidth)) return null
         }
-        return validateRegion(merged, rw, rh, x0, y0, box, true)
+        return validateRegion(merged, rw, rh, x0, y0, box, true, imageWidth, p.size / imageWidth)
     }
 
     private fun addOpen(idx: Int, barrier: BooleanArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
@@ -239,7 +231,8 @@ object TextCleaningPipeline {
     }
 
     private fun validateRegion(
-        raw: BooleanArray, rw: Int, rh: Int, x0: Int, y0: Int, box: Rect, edgeMode: Boolean
+        raw: BooleanArray, rw: Int, rh: Int, x0: Int, y0: Int, box: Rect, edgeMode: Boolean,
+        imageW: Int, imageH: Int
     ): Region? {
         val bx0 = box.left - x0
         val by0 = box.top - y0
@@ -259,6 +252,12 @@ object TextCleaningPipeline {
             maxX = max(maxX, x); maxY = max(maxY, y)
             if (x in bx0 until bx1 && y in by0 until by1) covered++
         }
+        // A component touching an internal analysis-window edge is open background, not a closed bubble.
+        val leaks = (y0 > 0 && (0 until rw).any { raw[it] }) ||
+            (y0 + rh < imageH && (0 until rw).any { raw[(rh - 1) * rw + it] }) ||
+            (x0 > 0 && (0 until rh).any { raw[it * rw] }) ||
+            (x0 + rw < imageW && (0 until rh).any { raw[it * rw + rw - 1] })
+        if (leaks) return null
         if (area < boxArea * 1.1 || area > boxArea * 40.0) return null
         if (covered.toFloat() / boxArea < if (edgeMode) .76f else .80f) return null
         val bw = maxX - minX + 1
