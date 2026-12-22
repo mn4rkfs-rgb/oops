@@ -20,6 +20,7 @@ import java.net.URL
 import java.nio.FloatBuffer
 import java.security.MessageDigest
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** On-device LaMa ONNX runner. The model is downloaded once and kept in app cache. */
