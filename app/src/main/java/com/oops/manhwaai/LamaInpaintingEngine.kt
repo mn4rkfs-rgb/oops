@@ -41,7 +41,6 @@ object LamaInpaintingEngine {
         brushFraction: Float,
         prebuiltMask: Bitmap? = null
     ): Bitmap = withContext(Dispatchers.IO) {
-        val activeSession = getSession(context)
         val width = source.width
         val height = source.height
         val sourcePixels = IntArray(width * height)
@@ -86,6 +85,12 @@ object LamaInpaintingEngine {
         maskBitmap.getPixels(maskPixels, 0, width, 0, 0, width, height)
         if (prebuiltMask == null) maskBitmap.recycle()
 
+        // Fast analytical fill for truly flat patches, matching the bot's first
+        // inpainting stage. Text over gradients/art remains for LaMa.
+        fillFlatComponents(sourcePixels, maskPixels, width, height)
+        val needsLama = maskPixels.any { (it ushr 24) > 0 && (it and 0x00FFFFFF) != 0 }
+        val activeSession = if (needsLama) getSession(context) else null
+
         val outPixels = sourcePixels.copyOf()
         val xs = tileStarts(width)
         val ys = tileStarts(height)
@@ -118,7 +123,7 @@ object LamaInpaintingEngine {
                 val maskTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(maskData), longArrayOf(1, 1, SIZE.toLong(), SIZE.toLong()))
                 try {
                     val inputs = mapOf("image" to imageTensor, "mask" to maskTensor)
-                    activeSession.run(inputs).use { result ->
+                    (activeSession ?: error("LaMa session is unavailable")).run(inputs).use { result ->
                         val outputTensor = result[0] as OnnxTensor
                         val outputBuffer = outputTensor.floatBuffer
                         outputBuffer.rewind()
@@ -149,6 +154,77 @@ object LamaInpaintingEngine {
         Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
             setPixels(outPixels, 0, width, 0, 0, width, height)
         }
+    }
+
+    private fun fillFlatComponents(
+        pixels: IntArray,
+        mask: IntArray,
+        width: Int,
+        height: Int
+    ) {
+        val total = width * height
+        val seen = BooleanArray(total)
+        val queue = IntArray(total)
+        val component = ArrayList<Int>()
+        for (start in 0 until total) {
+            if (seen[start] || (mask[start] ushr 24) == 0 || (mask[start] and 0x00FFFFFF) == 0) continue
+            component.clear()
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            seen[start] = true
+            var minX = width
+            var minY = height
+            var maxX = 0
+            var maxY = 0
+            while (head < tail) {
+                val idx = queue[head++]
+                component.add(idx)
+                val x = idx % width
+                val y = idx / width
+                minX = min(minX, x); minY = min(minY, y)
+                maxX = max(maxX, x); maxY = max(maxY, y)
+                if (x > 0) tail = enqueueMask(idx - 1, mask, seen, queue, tail)
+                if (x + 1 < width) tail = enqueueMask(idx + 1, mask, seen, queue, tail)
+                if (y > 0) tail = enqueueMask(idx - width, mask, seen, queue, tail)
+                if (y + 1 < height) tail = enqueueMask(idx + width, mask, seen, queue, tail)
+            }
+            val pad = 5
+            val ring = ArrayList<Int>()
+            for (y in max(0, minY - pad)..min(height - 1, maxY + pad)) {
+                for (x in max(0, minX - pad)..min(width - 1, maxX + pad)) {
+                    val idx = y * width + x
+                    if ((mask[idx] ushr 24) == 0 || (mask[idx] and 0x00FFFFFF) == 0) ring.add(pixels[idx])
+                }
+            }
+            if (ring.size < 30) continue
+            fun channelMedian(channel: (Int) -> Int): Int {
+                val values = ring.map(channel).sorted()
+                return values[values.size / 2]
+            }
+            val r = channelMedian(AndroidColor::red)
+            val g = channelMedian(AndroidColor::green)
+            val b = channelMedian(AndroidColor::blue)
+            val meanR = ring.map { AndroidColor.red(it).toDouble() }.average()
+            val meanG = ring.map { AndroidColor.green(it).toDouble() }.average()
+            val meanB = ring.map { AndroidColor.blue(it).toDouble() }.average()
+            val stdR = kotlin.math.sqrt(ring.sumOf { (AndroidColor.red(it) - meanR) * (AndroidColor.red(it) - meanR) } / ring.size)
+            val stdG = kotlin.math.sqrt(ring.sumOf { (AndroidColor.green(it) - meanG) * (AndroidColor.green(it) - meanG) } / ring.size)
+            val stdB = kotlin.math.sqrt(ring.sumOf { (AndroidColor.blue(it) - meanB) * (AndroidColor.blue(it) - meanB) } / ring.size)
+            if (max(stdR, max(stdG, stdB)) <= 5.0) {
+                val fill = AndroidColor.rgb(r, g, b)
+                component.forEach { idx -> pixels[idx] = fill; mask[idx] = 0 }
+            }
+        }
+    }
+
+    private fun enqueueMask(idx: Int, mask: IntArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
+        if (!seen[idx] && (mask[idx] ushr 24) > 0 && (mask[idx] and 0x00FFFFFF) != 0) {
+            seen[idx] = true
+            queue[tail] = idx
+            return tail + 1
+        }
+        return tail
     }
 
     private fun tileStarts(length: Int): List<Int> {
