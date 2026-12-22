@@ -3,151 +3,387 @@ package com.oops.manhwaai
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Conservative, on-device text mask builder.
+ * Bubble-aware text mask inspired by the proven bot_fixed pipeline:
+ * - classify closed speech regions by colour flood-fill or outline barriers;
+ * - preserve text outside bubbles (SFX) by default;
+ * - segment glyph pixels rather than painting the whole OCR rectangle;
+ * - skip ambiguous regions instead of damaging the drawing.
  *
- * It deliberately favours leaving uncertain marks untouched over damaging artwork.
- * Bubble interiors are accepted only when the surrounding ring provides evidence
- * of a bounded, calm speech area. Text outside such areas (SFX) is preserved.
+ * This is a conservative mobile implementation. It intentionally does not claim
+ * to recreate the Python/OpenCV pipeline byte-for-byte.
  */
 object TextCleaningPipeline {
-    data class Report(val acceptedBubbles: Int, val preservedOutside: Int, val uncertain: Int, val maskedPixels: Int)
+    data class Report(
+        val acceptedBubbles: Int,
+        val preservedOutside: Int,
+        val uncertain: Int,
+        val maskedPixels: Int
+    )
+
+    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int, val inside: BooleanArray)
 
     fun buildMask(source: Bitmap, boxes: List<Rect>): Pair<Bitmap, Report> {
         val w = source.width
         val h = source.height
-        require(w > 0 && h > 0 && w.toLong() * h <= 40_000_000L) { "الصورة كبيرة جدًا للمعالجة الآمنة" }
+        require(w > 0 && h > 0 && w.toLong() * h <= 20_000_000L) {
+            "الصورة أكبر من حد المعالجة الآمن (20 ميغابكسل)"
+        }
         val pixels = IntArray(w * h)
         source.getPixels(pixels, 0, w, 0, 0, w, h)
         val mask = IntArray(w * h)
-        var bubbles = 0
+        var accepted = 0
         var outside = 0
         var uncertain = 0
 
-        val unique = boxes.mapNotNull { b ->
-            val l = b.left.coerceIn(0, w - 1)
-            val t = b.top.coerceIn(0, h - 1)
-            val r = b.right.coerceIn(l + 1, w)
-            val bot = b.bottom.coerceIn(t + 1, h)
-            if (r - l < 3 || bot - t < 3) null else Rect(l, t, r, bot)
+        val unique = boxes.mapNotNull { raw ->
+            val l = raw.left.coerceIn(0, w - 1)
+            val t = raw.top.coerceIn(0, h - 1)
+            val r = raw.right.coerceIn(l + 1, w)
+            val b = raw.bottom.coerceIn(t + 1, h)
+            if (r - l < 4 || b - t < 4) null else Rect(l, t, r, b)
         }.distinctBy { "${it.left}:${it.top}:${it.right}:${it.bottom}" }
 
         for (box in unique) {
-            val pad = max(8, min(box.width(), box.height()) / 2)
-            val x0 = max(0, box.left - pad)
-            val y0 = max(0, box.top - pad)
-            val x1 = min(w, box.right + pad)
-            val y1 = min(h, box.bottom + pad)
-            val bubble = bubbleEvidence(pixels, w, box, x0, y0, x1, y1)
-            if (!bubble) {
-                // This is likely a sound effect or free-floating lettering. Keep it.
+            val region = findBubbleRegion(pixels, w, h, box)
+            if (region == null) {
+                // Outside-bubble lettering is treated as SFX and left untouched.
                 outside++
                 continue
             }
-
-            val bw = box.width()
-            val bh = box.height()
-            val localPad = max(4, min(bw, bh) / 5)
-            val rx0 = max(x0, box.left - localPad)
-            val ry0 = max(y0, box.top - localPad)
-            val rx1 = min(x1, box.right + localPad)
-            val ry1 = min(y1, box.bottom + localPad)
-            val ring = sampleRing(pixels, w, box, x0, y0, x1, y1)
-            if (ring.isEmpty()) { uncertain++; continue }
-            val bg = medianColor(ring)
-            val deviations = ring.map { colorDistance(it, bg) }.sorted()
-            val noise = deviations[(deviations.size * 0.85).toInt().coerceIn(0, deviations.lastIndex)]
-            val threshold = (noise * 1.8f + 12f).coerceIn(20f, 72f)
-
-            val candidate = ArrayList<Int>()
-            var strong = 0
-            for (y in ry0 until ry1) for (x in rx0 until rx1) {
-                val p = pixels[y * w + x]
-                val d = colorDistance(p, bg)
-                if (d > threshold) {
-                    candidate.add(y * w + x)
-                    if (d > threshold * 1.65f) strong++
-                }
-            }
-            val boxArea = max(1, bw * bh)
-            val coverage = candidate.size.toFloat() / boxArea
-            // Avoid broad filled patches and low-contrast noisy areas.
-            if (candidate.isEmpty() || coverage !in 0.015f..0.72f || strong < max(2, candidate.size / 18)) {
+            val part = segmentGlyphs(pixels, w, h, box, region)
+            if (part == null || part.isEmpty()) {
                 uncertain++
                 continue
             }
-
-            // Restrict the mask to the OCR box plus a small anti-alias margin.
-            val grow = max(2, min(bw, bh) / 18)
-            val gl = max(0, box.left - grow)
-            val gt = max(0, box.top - grow)
-            val gr = min(w, box.right + grow)
-            val gb = min(h, box.bottom + grow)
-            for (index in candidate) {
-                val x = index % w
-                val y = index / w
-                if (x in gl until gr && y in gt until gb) mask[index] = Color.WHITE
-            }
-            bubbles++
+            for (index in part) mask[index] = Color.WHITE
+            accepted++
         }
 
         val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         result.setPixels(mask, 0, w, 0, 0, w, h)
-        return result to Report(bubbles, outside, uncertain, mask.count { it != 0 })
+        return result to Report(accepted, outside, uncertain, mask.count { it != 0 })
     }
 
-    private fun bubbleEvidence(p: IntArray, w: Int, b: Rect, x0: Int, y0: Int, x1: Int, y1: Int): Boolean {
-        val samples = ArrayList<Int>()
-        val inset = max(3, min(b.width(), b.height()) / 3)
-        val left = max(x0, b.left - inset)
-        val right = min(x1, b.right + inset)
-        val top = max(y0, b.top - inset)
-        val bottom = min(y1, b.bottom + inset)
-        // Sample four strips around the text block, excluding the OCR box itself.
-        for (y in top until bottom) for (x in left until right) {
-            if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) continue
-            if (x == left || x == right - 1 || y == top || y == bottom - 1 ||
-                x < b.left && y in b.top..b.bottom || x >= b.right && y in b.top..b.bottom ||
-                y < b.top && x in b.left..b.right || y >= b.bottom && x in b.left..b.right) {
-                samples.add(p[y * w + x])
+    private fun findBubbleRegion(p: IntArray, w: Int, h: Int, box: Rect): Region? {
+        val pad = (1.2f * max(box.width(), box.height()) + 40f).toInt().coerceIn(80, 300)
+        val x0 = max(0, box.left - pad)
+        val y0 = max(0, box.top - pad)
+        val x1 = min(w, box.right + pad)
+        val y1 = min(h, box.bottom + pad)
+        val rw = x1 - x0
+        val rh = y1 - y0
+        if (rw < 8 || rh < 8 || rw.toLong() * rh > 1_500_000L) return null
+
+        val bx0 = box.left - x0
+        val by0 = box.top - y0
+        val bx1 = box.right - x0
+        val by1 = box.bottom - y0
+        val short = min(box.width(), box.height()).coerceAtLeast(1)
+        val d = max(3, (short * .12f).toInt())
+        val xs = intArrayOf(bx0 - d, bx0 + (bx1 - bx0) / 4, (bx0 + bx1) / 2, bx0 + 3 * (bx1 - bx0) / 4, bx1 + d)
+        val ys = intArrayOf(by0 - d, (by0 + by1) / 2, by1 + d)
+        val seeds = ArrayList<Int>()
+        for (ix in xs.indices) for (iy in ys.indices) {
+            if (iy == 1 && ix != 0 && ix != xs.lastIndex) continue
+            val sx = xs[ix]
+            val sy = ys[iy]
+            if (sx in 1 until rw - 1 && sy in 1 until rh - 1) seeds.add(sy * rw + sx)
+        }
+        if (seeds.size < 4) return null
+
+        // A colour-connected component is the strongest evidence for a solid bubble.
+        val colourRegion = floodColourRegion(p, w, x0, y0, rw, rh, seeds, box)
+        if (colourRegion != null) return colourRegion
+
+        // Transparent bubbles: use closed edge barriers, not interior colour.
+        return floodOutlineRegion(p, w, x0, y0, rw, rh, seeds, box)
+    }
+
+    private fun floodColourRegion(
+        p: IntArray, imageWidth: Int, x0: Int, y0: Int, rw: Int, rh: Int,
+        seeds: List<Int>, box: Rect
+    ): Region? {
+        val n = rw * rh
+        val seen = BooleanArray(n)
+        val queue = IntArray(n)
+        val components = ArrayList<BooleanArray>()
+        val bx0 = box.left - x0
+        val by0 = box.top - y0
+        val bx1 = box.right - x0
+        val by1 = box.bottom - y0
+        val base = medianColor(seeds.map { idx -> p[(y0 + idx / rw) * imageWidth + x0 + idx % rw] })
+        val tolerance = 24f
+        var total = 0
+        for (seed in seeds) {
+            if (seen[seed]) continue
+            val seedColor = p[(y0 + seed / rw) * imageWidth + x0 + seed % rw]
+            if (colorDistance(seedColor, base) > 34f) continue
+            val component = BooleanArray(n)
+            var head = 0
+            var tail = 0
+            queue[tail++] = seed
+            seen[seed] = true
+            while (head < tail) {
+                val idx = queue[head++]
+                component[idx] = true
+                val x = idx % rw
+                val y = idx / rw
+                val current = p[(y0 + y) * imageWidth + x0 + x]
+                if (x > 0) tail = addColour(idx - 1, current, p, imageWidth, x0, y0, rw, seen, queue, tail, tolerance)
+                if (x + 1 < rw) tail = addColour(idx + 1, current, p, imageWidth, x0, y0, rw, seen, queue, tail, tolerance)
+                if (y > 0) tail = addColour(idx - rw, current, p, imageWidth, x0, y0, rw, seen, queue, tail, tolerance)
+                if (y + 1 < rh) tail = addColour(idx + rw, current, p, imageWidth, x0, y0, rw, seen, queue, tail, tolerance)
+            }
+            total += tail
+            if (tail > 0) components.add(component)
+            if (total > n * .8f) break
+        }
+        if (components.isEmpty()) return null
+        val merged = BooleanArray(n)
+        components.forEach { c -> for (i in c.indices) if (c[i]) merged[i] = true }
+        return validateRegion(merged, rw, rh, x0, y0, box, false)
+    }
+
+    private fun addColour(
+        idx: Int, from: Int, p: IntArray, imageWidth: Int, x0: Int, y0: Int, rw: Int,
+        seen: BooleanArray, queue: IntArray, tail: Int, tolerance: Float
+    ): Int {
+        if (seen[idx]) return tail
+        val candidate = p[(y0 + idx / rw) * imageWidth + x0 + idx % rw]
+        if (colorDistance(from, candidate) <= tolerance) {
+            seen[idx] = true
+            queue[tail] = idx
+            return tail + 1
+        }
+        return tail
+    }
+
+    private fun floodOutlineRegion(
+        p: IntArray, imageWidth: Int, x0: Int, y0: Int, rw: Int, rh: Int,
+        seeds: List<Int>, box: Rect
+    ): Region? {
+        val n = rw * rh
+        val barrier = BooleanArray(n)
+        // Sobel-like gradient barrier. Close tiny gaps with a 3x3 neighbourhood.
+        val gray = IntArray(n)
+        for (y in 0 until rh) for (x in 0 until rw) {
+            val c = p[(y0 + y) * imageWidth + x0 + x]
+            gray[y * rw + x] = luminance(c)
+        }
+        val raw = BooleanArray(n)
+        for (y in 1 until rh - 1) for (x in 1 until rw - 1) {
+            val i = y * rw + x
+            val gx = -gray[i-rw-1] - 2*gray[i-1] - gray[i+rw-1] + gray[i-rw+1] + 2*gray[i+1] + gray[i+rw+1]
+            val gy = -gray[i-rw-1] - 2*gray[i-rw] - gray[i-rw+1] + gray[i+rw-1] + 2*gray[i+rw] + gray[i+rw+1]
+            if (sqrt((gx * gx + gy * gy).toFloat()) > 180f) raw[i] = true
+        }
+        for (y in 1 until rh - 1) for (x in 1 until rw - 1) {
+            val i = y * rw + x
+            if (raw[i] || raw[i-1] || raw[i+1] || raw[i-rw] || raw[i+rw]) barrier[i] = true
+        }
+        // Do not let the text itself become the enclosing outline.
+        val bx0 = box.left - x0 - 3
+        val by0 = box.top - y0 - 3
+        val bx1 = box.right - x0 + 3
+        val by1 = box.bottom - y0 + 3
+        for (y in max(0, by0) until min(rh, by1)) for (x in max(0, bx0) until min(rw, bx1)) {
+            barrier[y * rw + x] = false
+        }
+
+        val seen = BooleanArray(n)
+        val queue = IntArray(n)
+        val merged = BooleanArray(n)
+        for (seed in seeds) {
+            if (seen[seed] || barrier[seed]) continue
+            var head = 0
+            var tail = 0
+            queue[tail++] = seed
+            seen[seed] = true
+            while (head < tail) {
+                val idx = queue[head++]
+                merged[idx] = true
+                val x = idx % rw
+                val y = idx / rw
+                if (x > 0) tail = addOpen(idx - 1, barrier, seen, queue, tail)
+                if (x + 1 < rw) tail = addOpen(idx + 1, barrier, seen, queue, tail)
+                if (y > 0) tail = addOpen(idx - rw, barrier, seen, queue, tail)
+                if (y + 1 < rh) tail = addOpen(idx + rw, barrier, seen, queue, tail)
+            }
+            // If the supposed bubble interior reaches the analysis-window edge, it is open.
+            if (touchesWindowEdge(merged, rw, rh, x0, y0, imageWidth, p.size / imageWidth)) return null
+        }
+        return validateRegion(merged, rw, rh, x0, y0, box, true)
+    }
+
+    private fun addOpen(idx: Int, barrier: BooleanArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
+        if (!seen[idx] && !barrier[idx]) {
+            seen[idx] = true
+            queue[tail] = idx
+            return tail + 1
+        }
+        return tail
+    }
+
+    private fun touchesWindowEdge(mask: BooleanArray, w: Int, h: Int, x0: Int, y0: Int, imageW: Int, imageH: Int): Boolean {
+        // Only treat a window edge as a leak if it is not the actual image edge.
+        if (y0 > 0) for (x in 0 until w) if (mask[x]) return true
+        if (y0 + h < imageH) for (x in 0 until w) if (mask[(h - 1) * w + x]) return true
+        if (x0 > 0) for (y in 0 until h) if (mask[y * w]) return true
+        if (x0 + w < imageW) for (y in 0 until h) if (mask[y * w + w - 1]) return true
+        return false
+    }
+
+    private fun validateRegion(
+        raw: BooleanArray, rw: Int, rh: Int, x0: Int, y0: Int, box: Rect, edgeMode: Boolean
+    ): Region? {
+        val bx0 = box.left - x0
+        val by0 = box.top - y0
+        val bx1 = box.right - x0
+        val by1 = box.bottom - y0
+        val boxArea = box.width().toLong() * box.height()
+        var area = 0
+        var minX = rw
+        var minY = rh
+        var maxX = -1
+        var maxY = -1
+        var covered = 0
+        for (y in 0 until rh) for (x in 0 until rw) {
+            if (!raw[y * rw + x]) continue
+            area++
+            minX = min(minX, x); minY = min(minY, y)
+            maxX = max(maxX, x); maxY = max(maxY, y)
+            if (x in bx0 until bx1 && y in by0 until by1) covered++
+        }
+        if (area < boxArea * 1.1 || area > boxArea * 40.0) return null
+        if (covered.toFloat() / boxArea < if (edgeMode) .76f else .80f) return null
+        val bw = maxX - minX + 1
+        val bh = maxY - minY + 1
+        if (bw < box.width() || bh < box.height()) return null
+        val compactness = area.toFloat() / max(1, bw * bh)
+        if (compactness < .42f) return null
+        // A very elongated region is more likely to be a page/background leak.
+        val aspect = bw.toFloat() / max(1, bh)
+        if (aspect > 8f || aspect < .12f) return null
+        val inside = raw.copyOf()
+        return Region(x0, y0, rw, rh, inside)
+    }
+
+    private fun segmentGlyphs(
+        p: IntArray, imageW: Int, imageH: Int, box: Rect, region: Region
+    ): IntArray? {
+        val grow = max(2, min(box.width(), box.height()) / 18)
+        val x0 = max(region.x, box.left - grow)
+        val y0 = max(region.y, box.top - grow)
+        val x1 = min(region.x + region.width, box.right + grow)
+        val y1 = min(region.y + region.height, box.bottom + grow)
+        val rw = x1 - x0
+        val rh = y1 - y0
+        if (rw < 3 || rh < 3) return null
+        val boxArea = box.width() * box.height()
+
+        // Estimate local background from a ring just outside the OCR rectangle.
+        val ring = ArrayList<Int>()
+        val pad = max(3, min(box.width(), box.height()) / 5)
+        for (y in max(0, box.top - pad) until min(imageH, box.bottom + pad)) {
+            for (x in max(0, box.left - pad) until min(imageW, box.right + pad)) {
+                if (x < box.left - 2 || x >= box.right + 2 || y < box.top - 2 || y >= box.bottom + 2) {
+                    if (region.inside[(y - region.y) * region.width + (x - region.x)]) {
+                        ring.add(p[y * imageW + x])
+                    }
+                }
             }
         }
-        if (samples.size < 30) return false
-        val med = medianColor(samples)
-        val dist = samples.map { colorDistance(it, med) }.sorted()
-        val p75 = dist[(dist.size * .75f).toInt().coerceIn(0, dist.lastIndex)]
-        val p90 = dist[(dist.size * .90f).toInt().coerceIn(0, dist.lastIndex)]
-        // Strongly varying artwork around a text block is not a speech bubble.
-        // Low-variance fill OR a clear high-contrast perimeter is accepted.
-        val dark = samples.count { luminance(it) < 105 }.toFloat() / samples.size
-        val light = samples.count { luminance(it) > 220 }.toFloat() / samples.size
-        // A plain white page is not a bubble: require both sides of a real boundary.
-        val boundaryEvidence = dark > .015f && light > .015f
-        return p75 < 34f && p90 in 18f..62f && boundaryEvidence
+        if (ring.size < 20) return null
+        val background = medianColor(ring)
+        val distances = ring.map { colorDistance(it, background) }.sorted()
+        val noise = distances[(distances.size * .85f).toInt().coerceIn(0, distances.lastIndex)]
+        val threshold = (noise * 1.8f + 12f).coerceIn(20f, 72f)
+
+        val roiW = rw
+        val roiH = rh
+        val weak = BooleanArray(roiW * roiH)
+        val strong = BooleanArray(roiW * roiH)
+        var candidateCount = 0
+        for (y in 0 until roiH) for (x in 0 until roiW) {
+            val gx = x0 + x
+            val gy = y0 + y
+            val insideIndex = (gy - region.y) * region.width + (gx - region.x)
+            if (!region.inside[insideIndex]) continue
+            if (gx < box.left - grow || gx >= box.right + grow || gy < box.top - grow || gy >= box.bottom + grow) continue
+            val d = colorDistance(p[gy * imageW + gx], background)
+            val i = y * roiW + x
+            if (d > threshold * .5f) weak[i] = true
+            if (d > threshold) strong[i] = true
+        }
+
+        val seen = BooleanArray(weak.size)
+        val queue = IntArray(weak.size)
+        val accepted = ArrayList<Int>()
+        for (start in weak.indices) {
+            if (!weak[start] || seen[start]) continue
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            seen[start] = true
+            var hasStrong = false
+            val component = ArrayList<Int>()
+            while (head < tail) {
+                val idx = queue[head++]
+                component.add(idx)
+                if (strong[idx]) hasStrong = true
+                val x = idx % roiW
+                val y = idx / roiW
+                if (x > 0) tail = addWeak(idx - 1, weak, seen, queue, tail)
+                if (x + 1 < roiW) tail = addWeak(idx + 1, weak, seen, queue, tail)
+                if (y > 0) tail = addWeak(idx - roiW, weak, seen, queue, tail)
+                if (y + 1 < roiH) tail = addWeak(idx + roiW, weak, seen, queue, tail)
+            }
+            if (hasStrong && component.size >= 2) {
+                component.forEach { accepted.add(it) }
+            }
+        }
+        if (accepted.isEmpty()) return null
+        if (accepted.size > boxArea * .72f) return null
+
+        // Grow anti-aliased glyph strokes by one pixel, constrained to the bubble interior.
+        val grown = BooleanArray(weak.size)
+        for (idx in accepted) {
+            val x = idx % roiW
+            val y = idx / roiW
+            for (dy in -1..1) for (dx in -1..1) {
+                val xx = x + dx
+                val yy = y + dy
+                if (xx !in 0 until roiW || yy !in 0 until roiH) continue
+                val gx = x0 + xx
+                val gy = y0 + yy
+                if (region.inside[(gy - region.y) * region.width + gx - region.x]) grown[yy * roiW + xx] = true
+            }
+        }
+        val result = ArrayList<Int>()
+        for (i in grown.indices) if (grown[i]) result.add((y0 + i / roiW) * imageW + x0 + i % roiW)
+        return result.toIntArray()
     }
 
-    private fun sampleRing(p: IntArray, w: Int, b: Rect, x0: Int, y0: Int, x1: Int, y1: Int): List<Int> {
-        val out = ArrayList<Int>()
-        val gap = max(3, min(b.width(), b.height()) / 6)
-        for (y in y0 until y1) for (x in x0 until x1) {
-            val inBox = x >= b.left - gap && x < b.right + gap && y >= b.top - gap && y < b.bottom + gap
-            val near = x < b.left - gap / 2 || x >= b.right + gap / 2 || y < b.top - gap / 2 || y >= b.bottom + gap / 2
-            if (inBox && near) out.add(p[y * w + x])
+    private fun addWeak(idx: Int, weak: BooleanArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
+        if (weak[idx] && !seen[idx]) {
+            seen[idx] = true
+            queue[tail] = idx
+            return tail + 1
         }
-        return out
+        return tail
     }
 
     private fun medianColor(colors: List<Int>): Int {
-        fun med(channel: (Int) -> Int): Int {
-            val a = colors.map(channel).sorted()
-            return a[a.size / 2]
+        fun median(channel: (Int) -> Int): Int {
+            val values = colors.map(channel).sorted()
+            return values[values.size / 2]
         }
-        return Color.rgb(med(Color::red), med(Color::green), med(Color::blue))
+        return Color.rgb(median(Color::red), median(Color::green), median(Color::blue))
     }
 
     private fun colorDistance(a: Int, b: Int): Float {
