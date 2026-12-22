@@ -27,6 +27,7 @@ class PublicChapterParserTest {
     @Test fun readsSrcsetAndPublicImageManifestWithoutPlaceholders() {
         val html = """<picture><source srcset="/pages/a.webp 1x, /pages/b.webp 2x"></picture><script>window.pages=["https://cdn.example/chapter/p01.jpg","https://cdn.example/chapter/p02.jpg"];</script><img src="/assets/blank.gif"><img data-page-url="/pages/p03.png">"""
         val pages = PublicChapterParser.parsePages("https://reader.example/chapter/8", html)
+        println("SRCSET_TEST_ACTUAL=" + pages.map { it.url })
         assertEquals(
             listOf(
                 "https://reader.example/pages/b.webp",
