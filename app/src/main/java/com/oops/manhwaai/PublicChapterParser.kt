@@ -62,7 +62,14 @@ object PublicChapterParser {
             listOf("data-src", "data-original", "data-lazy-src", "data-url", "data-echo", "data-ks-lazyload", "data-cfsrc", "src").forEach { key ->
                 if (el.hasAttr(key)) add(el.attr(key))
             }
-            listOf("srcset", "data-srcset").forEach { key -> if (el.hasAttr(key)) addSrcset(el.attr(key)) }
+            listOf("srcset", "data-srcset", "data-lazy-srcset").forEach { key -> if (el.hasAttr(key)) addSrcset(el.attr(key)) }
+            listOf("data-bg", "data-background", "data-background-image").forEach { key ->
+                if (el.hasAttr(key)) add(el.attr(key))
+            }
+            val inlineStyle = el.attr("style")
+            Regex("""url\\(["']?([^"')]+)["']?\\)""").findAll(inlineStyle).forEach { match ->
+                match.groupValues.getOrNull(1)?.let(::add)
+            }
         }
 
         // Some readers serialize the public image manifest into script/data attributes.
