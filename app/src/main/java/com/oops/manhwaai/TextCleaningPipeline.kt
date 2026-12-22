@@ -349,7 +349,18 @@ object TextCleaningPipeline {
                 component.forEach { accepted.add(it) }
             }
         }
-        if (accepted.isEmpty()) return null
+        if (accepted.isEmpty()) {
+            // The bot's safe flat-background fallback: only erase the OCR polygon
+            // when its surrounding bubble interior is almost perfectly uniform.
+            if (noise > 6f) return null
+            val flat = ArrayList<Int>()
+            for (gy in max(region.y, box.top - 2) until min(region.y + region.height, box.bottom + 2)) {
+                for (gx in max(region.x, box.left - 2) until min(region.x + region.width, box.right + 2)) {
+                    if (region.inside[(gy - region.y) * region.width + gx - region.x]) flat.add(gy * imageW + gx)
+                }
+            }
+            return if (flat.isEmpty()) null else flat.toIntArray()
+        }
         if (accepted.size > boxArea * .72f) return null
 
         // Grow anti-aliased glyph strokes by one pixel, constrained to the bubble interior.
