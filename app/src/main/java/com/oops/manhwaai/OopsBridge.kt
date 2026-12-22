@@ -269,11 +269,12 @@ class OopsBridge(
             var mask: Bitmap? = null
             val recognizers = mutableListOf<com.google.mlkit.vision.text.TextRecognizer>()
             try {
-                source = decode(dataUrl)
-                require(source.width.toLong() * source.height <= 20_000_000L) {
+                val page = decode(dataUrl)
+                source = page
+                require(page.width.toLong() * page.height <= 20_000_000L) {
                     "هذه الصفحة أكبر من حد التنظيف الآمن (20 ميغابكسل)"
                 }
-                val input = InputImage.fromBitmap(source, 0)
+                val input = InputImage.fromBitmap(page, 0)
                 recognizers.add(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS))
                 recognizers.add(TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()))
                 recognizers.add(TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()))
@@ -304,14 +305,15 @@ class OopsBridge(
                 require(boxes.isNotEmpty()) {
                     "لم يتمكن OCR من اكتشاف نص في هذه الصفحة. جرّبي صورة أوضح."
                 }
-                val built = TextCleaningPipeline.buildMask(source, boxes)
-                mask = built.first
+                val built = TextCleaningPipeline.buildMask(page, boxes)
+                val pageMask = built.first
+                mask = pageMask
                 val report = built.second
                 require(report.maskedPixels > 0 && report.acceptedBubbles > 0) {
                     "لم يتم التأكد من وجود نص داخل فقاعات مغلقة؛ تم ترك الصفحة دون تغيير لحماية الرسم والمؤثرات."
                 }
                 cleaned = runBlocking {
-                    LamaInpaintingEngine.inpaint(context, source, emptyList(), emptyList(), 0.018f, mask)
+                    LamaInpaintingEngine.inpaint(context, source, emptyList(), emptyList(), 0.018f, pageMask)
                 }
                 val output = ByteArrayOutputStream()
                 check(cleaned.compress(Bitmap.CompressFormat.PNG, 100, output)) { "تعذر حفظ نتيجة التنظيف" }
