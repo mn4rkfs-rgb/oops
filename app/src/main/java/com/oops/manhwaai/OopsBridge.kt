@@ -88,11 +88,11 @@ class OopsBridge(
                     nodes.forEach(i=>{
                       ['currentSrc','src'].forEach(k=>{try{add(i[k])}catch(e){}});
                       ['src','data-src','data-original','data-lazy-src','data-url','data-image','data-image-url','data-page-url'].forEach(k=>add(i.getAttribute(k)));
-                      ['srcset','data-srcset'].forEach(k=>(i.getAttribute(k)||'').split(',').forEach(v=>add(v.trim().split(/\\s+/)[0])));
+                      ['srcset','data-srcset'].forEach(k=>(i.getAttribute(k)||'').split(',').forEach(v=>add(v.trim().split(/\s+/)[0])));
                     });
                     document.querySelectorAll('*').forEach(e=>{
                       const bg=getComputedStyle(e).backgroundImage||'';
-                      const matches=bg.match(/url\\(["']?([^"')]+)["']?\\)/g)||[];
+                      const matches=bg.match(/url\(["']?([^"')]+)["']?\)/g)||[];
                       matches.forEach(v=>add(v.slice(4,-1).replace(/^["']|["']$/g,'')));
                     });
                     const images=Array.from(urls).map(url=>({url}));
