@@ -275,6 +275,9 @@ class OopsBridge(
                     "هذه الصفحة أكبر من حد التنظيف الآمن (20 ميغابكسل)"
                 }
                 val boxes = ArrayList<TextCleaningPipeline.TextBox>()
+                recognizers.add(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS))
+                recognizers.add(TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()))
+                recognizers.add(TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()))
                 val sliceHeight = 1400
                 val overlap = 160
                 val starts = LinkedHashSet<Int>()
