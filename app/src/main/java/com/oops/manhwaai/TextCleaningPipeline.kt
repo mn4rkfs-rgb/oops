@@ -124,8 +124,11 @@ object TextCleaningPipeline {
         val p90 = dist[(dist.size * .90f).toInt().coerceIn(0, dist.lastIndex)]
         // Strongly varying artwork around a text block is not a speech bubble.
         // Low-variance fill OR a clear high-contrast perimeter is accepted.
-        val edgeDark = samples.count { luminance(it) < 105 || luminance(it) > 235 }.toFloat() / samples.size
-        return p75 < 34f && p90 < 62f && edgeDark > .08f
+        val dark = samples.count { luminance(it) < 105 }.toFloat() / samples.size
+        val light = samples.count { luminance(it) > 220 }.toFloat() / samples.size
+        // A plain white page is not a bubble: require both sides of a real boundary.
+        val boundaryEvidence = dark > .015f && light > .015f
+        return p75 < 34f && p90 in 18f..62f && boundaryEvidence
     }
 
     private fun sampleRing(p: IntArray, w: Int, b: Rect, x0: Int, y0: Int, x1: Int, y1: Int): List<Int> {
