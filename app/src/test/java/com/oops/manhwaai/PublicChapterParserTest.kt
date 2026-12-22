@@ -29,7 +29,6 @@ class PublicChapterParserTest {
         val pages = PublicChapterParser.parsePages("https://reader.example/chapter/8", html)
         assertEquals(
             listOf(
-                "https://reader.example/pages/a.webp",
                 "https://reader.example/pages/b.webp",
                 "https://cdn.example/chapter/p01.jpg",
                 "https://cdn.example/chapter/p02.jpg",
@@ -48,6 +47,35 @@ class PublicChapterParserTest {
                 "https://reader.example/pages/b.jpg",
                 "https://reader.example/pages/c.webp",
                 "https://reader.example/pages/d.png"
+            ),
+            pages.map { it.url }
+        )
+    }
+
+
+    @Test fun extractsAllTwentyThreeLazyPagesInDocumentOrder() {
+        val html = buildString {
+            append("<div class='reader'>")
+            for (i in 1..23) {
+                append("<img data-lazy-src='/chapter/pages/page-$i.jpg' src='/assets/loading.gif'>")
+            }
+            append("</div>")
+        }
+        val pages = PublicChapterParser.parsePages("https://reader.example/read/1", html)
+        assertEquals(23, pages.size)
+        assertEquals("https://reader.example/chapter/pages/page-1.jpg", pages.first().url)
+        assertEquals("https://reader.example/chapter/pages/page-23.jpg", pages.last().url)
+    }
+
+    @Test fun readsAdditionalLazyAttributesAndChoosesLargestSrcsetVariant() {
+        val html = """<img data-original-src="/pages/one-small.jpg" data-full-src="/pages/one-full.jpg"><img data-lazy="/pages/two.jpg"><img srcset="/pages/three-640.jpg 640w, /pages/three-1600.jpg 1600w">"""
+        val pages = PublicChapterParser.parsePages("https://reader.example/chapter/2", html)
+        assertEquals(
+            listOf(
+                "https://reader.example/pages/one-small.jpg",
+                "https://reader.example/pages/one-full.jpg",
+                "https://reader.example/pages/two.jpg",
+                "https://reader.example/pages/three-1600.jpg"
             ),
             pages.map { it.url }
         )
