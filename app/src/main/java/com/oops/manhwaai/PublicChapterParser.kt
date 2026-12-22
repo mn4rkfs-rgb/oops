@@ -45,7 +45,7 @@ object PublicChapterParser {
         val seen = LinkedHashSet<String>()
         val candidates = ArrayList<String>()
         fun add(raw: String) {
-            val value = raw.trim().substringBefore(Regex("""\s+(?=[0-9.]+[wx]($|\s))""")).trim().trim('"', '\'')
+            val value = raw.trim().trim('"', '\'')
             if (value.isBlank() || value.startsWith("data:", true) || value.startsWith("javascript:", true) || value.startsWith("blob:", true)) return
             val resolved = runCatching { URI(baseUrl).resolve(value).normalize().toString() }.getOrNull() ?: return
             val uri = runCatching { URI(resolved) }.getOrNull() ?: return
