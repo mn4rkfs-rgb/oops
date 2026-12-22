@@ -18,6 +18,8 @@ import kotlin.math.sqrt
  * to recreate the Python/OpenCV pipeline byte-for-byte.
  */
 object TextCleaningPipeline {
+    data class TextBox(val rect: Rect, val text: String)
+
     data class Report(
         val acceptedBubbles: Int,
         val preservedOutside: Int,
@@ -27,7 +29,10 @@ object TextCleaningPipeline {
 
     private data class Region(val x: Int, val y: Int, val width: Int, val height: Int, val inside: BooleanArray)
 
-    fun buildMask(source: Bitmap, boxes: List<Rect>): Pair<Bitmap, Report> {
+    fun buildMask(source: Bitmap, boxes: List<Rect>): Pair<Bitmap, Report> =
+        buildMaskWithText(source, boxes.map { TextBox(it, "") })
+
+    fun buildMaskWithText(source: Bitmap, textBoxes: List<TextBox>): Pair<Bitmap, Report> {
         val w = source.width
         val h = source.height
         require(w > 0 && h > 0 && w.toLong() * h <= 20_000_000L) {
@@ -40,19 +45,30 @@ object TextCleaningPipeline {
         var outside = 0
         var uncertain = 0
 
-        val unique = boxes.mapNotNull { raw ->
+        val unique = textBoxes.mapNotNull { item ->
+            val raw = item.rect
             val l = raw.left.coerceIn(0, w - 1)
             val t = raw.top.coerceIn(0, h - 1)
             val r = raw.right.coerceIn(l + 1, w)
             val b = raw.bottom.coerceIn(t + 1, h)
-            if (r - l < 4 || b - t < 4) null else Rect(l, t, r, b)
-        }.distinctBy { "${it.left}:${it.top}:${it.right}:${it.bottom}" }
+            if (r - l < 4 || b - t < 4) null else TextBox(Rect(l, t, r, b), item.text)
+        }.distinctBy { "${it.rect.left}:${it.rect.top}:${it.rect.right}:${it.rect.bottom}" }
 
-        for (box in unique) {
+        for (item in unique) {
+            val box = item.rect
             val region = findBubbleRegion(pixels, w, h, box)
             if (region == null) {
-                // Outside-bubble lettering is treated as SFX and left untouched.
-                outside++
+                if (isKoreanSoundEffect(item.text)) {
+                    // Korean display lettering outside bubbles is deliberately retained.
+                    outside++
+                    continue
+                }
+                val outsidePart = segmentOutsideText(pixels, w, h, box)
+                if (outsidePart == null || outsidePart.isEmpty()) {
+                    uncertain++
+                    continue
+                }
+                for (index in outsidePart) mask[index] = Color.WHITE
                 continue
             }
             val part = segmentGlyphs(pixels, w, h, box, region)
@@ -304,8 +320,28 @@ object TextCleaningPipeline {
         return Region(x0, y0, rw, rh, inside)
     }
 
+    private fun isKoreanSoundEffect(text: String): Boolean {
+        val value = text.trim()
+        return value.isNotEmpty() && value.any { it in '\\uAC00'..'\\uD7A3' }
+    }
+
+    private fun segmentOutsideText(p: IntArray, imageW: Int, imageH: Int, box: Rect): IntArray? {
+        val pad = max(10, min(box.width(), box.height()) / 2)
+        val x0 = max(0, box.left - pad)
+        val y0 = max(0, box.top - pad)
+        val x1 = min(imageW, box.right + pad)
+        val y1 = min(imageH, box.bottom + pad)
+        val rw = x1 - x0
+        val rh = y1 - y0
+        if (rw < 3 || rh < 3) return null
+        // Outside-bubble text is segmented by glyph pixels only; no polygon wipe fallback.
+        val region = Region(x0, y0, rw, rh, BooleanArray(rw * rh) { true })
+        return segmentGlyphs(p, imageW, imageH, box, region, allowFlatFallback = false)
+    }
+
     private fun segmentGlyphs(
-        p: IntArray, imageW: Int, imageH: Int, box: Rect, region: Region
+        p: IntArray, imageW: Int, imageH: Int, box: Rect, region: Region,
+        allowFlatFallback: Boolean = true
     ): IntArray? {
         val grow = max(2, min(box.width(), box.height()) / 18)
         val x0 = max(region.x, box.left - grow)
@@ -384,7 +420,7 @@ object TextCleaningPipeline {
         if (accepted.isEmpty()) {
             // The bot's safe flat-background fallback: only erase the OCR polygon
             // when its surrounding bubble interior is almost perfectly uniform.
-            if (noise > 6f) return null
+            if (!allowFlatFallback || noise > 6f) return null
             val flat = ArrayList<Int>()
             for (gy in max(region.y, box.top - 2) until min(region.y + region.height, box.bottom + 2)) {
                 for (gx in max(region.x, box.left - 2) until min(region.x + region.width, box.right + 2)) {
