@@ -439,7 +439,7 @@ async function nativeCleanCall(dataUrl){
  if(!window.OopsNative||!OopsNative.cleanAuto)throw new Error('Native cleaning engine is not installed in this build');
  return await new Promise((resolve,reject)=>{
   const id='clean-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-  const timeout=setTimeout(()=>{delete window.__oopsPending[id];reject(new Error('Cleaning timed out'))},600000);
+  const timeout=setTimeout(()=>{delete window.__oopsPending[id];reject(new Error('Page cleaning exceeded the 3-minute limit'))},165000);
   window.__oopsPending[id]=result=>{clearTimeout(timeout);resolve(result)};
   try{OopsNative.cleanAuto(dataUrl,id)}catch(error){clearTimeout(timeout);delete window.__oopsPending[id];reject(error)}
  });
@@ -456,11 +456,13 @@ async function cleanCurrentChapter(){
  if(!pages.length)return toast('This chapter has no imported page images');
  const button=$('#tb button[data-k="clean"]');
  if(button){button.disabled=true;button.textContent='Cleaning…'}
- let cleaned=0,skipped=0,firstError='';
+ let cleaned=0,skipped=0,firstError='',lines=0,masked=0,changed=0;
+ const deadline=Date.now()+175000;
  try{
   for(let index=0;index<pages.length;index++){
+   if(Date.now()>=deadline){skipped+=pages.length-index;if(!firstError)firstError='Stopped at the 3-minute chapter limit';break}
    const page=pages[index];
-   page.st='Cleaning';folder();scheduleSave();
+   page.st='Cleaning '+(index+1)+'/'+pages.length;folder();scheduleSave();
    try{
     const input=await blobUrlToDataUrl(page.src);
     const result=await nativeCleanCall(input);
@@ -472,7 +474,8 @@ async function cleanCurrentChapter(){
     page.src=nextUrl;
     if(previous.startsWith('blob:'))URL.revokeObjectURL(previous);
     page.st='Cleaned';
-    page.cleanReport={detectedTextLines:result.detectedTextLines||0,bubbleBlocks:result.bubbleBlocks||0,preservedOutsideBlocks:result.preservedOutsideBlocks||0,uncertainBlocks:result.uncertainBlocks||0};
+    page.cleanReport={detectedTextLines:result.detectedTextLines||0,bubbleBlocks:result.bubbleBlocks||0,preservedOutsideBlocks:result.preservedOutsideBlocks||0,uncertainBlocks:result.uncertainBlocks||0,maskedPixels:result.maskedPixels||0,changedPixels:result.changedPixels||0};
+    lines+=page.cleanReport.detectedTextLines;masked+=page.cleanReport.maskedPixels;changed+=page.cleanReport.changedPixels;
     cleaned++;
    }catch(error){
     page.st='';
@@ -485,7 +488,7 @@ async function cleanCurrentChapter(){
  }finally{
   if(button){button.disabled=false;button.innerHTML=ico('clean',30)+'Auto Clean'}
  }
- if(cleaned)toast('Cleaned '+cleaned+' pages'+(skipped?' · skipped '+skipped:''));
+ if(cleaned)toast('Cleaned '+cleaned+'/'+pages.length+' pages · '+lines+' text lines'+(skipped?' · skipped '+skipped:''));
  else toast(firstError||'No pages could be cleaned');
 }
 $('#tb').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
