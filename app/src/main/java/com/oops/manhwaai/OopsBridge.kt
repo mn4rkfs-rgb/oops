@@ -455,11 +455,15 @@ class OopsBridge(
                             listOf("logo", "avatar", "icon", "banner", "sprite", "placeholder", "loading", "profile", "cover", "blank", "spacer", "pixel", "tracking")
                                 .any(lower::contains)
                         }
+                    require(candidateUrls.size <= 250) {
+                        "A chapter contains more than 250 image candidates. Split the import into smaller parts."
+                    }
                     val pageArray = JSONArray()
-                    // Fetch a few pages concurrently instead of waiting on every image serially.
+                    // Fetch concurrently, but enforce one chapter-wide deadline (not 20 seconds per image).
                     val pool = Executors.newFixedThreadPool(4)
+                    val chapterDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(145)
                     try {
-                        val futures = candidateUrls.take(250).map { imageUrl ->
+                        val futures = candidateUrls.map { imageUrl ->
                             pool.submit(Callable {
                                 runCatching {
                                     val image = fetchImage(imageUrl, chapter.url)
@@ -469,7 +473,13 @@ class OopsBridge(
                         }
                         futures.forEach { future ->
                             try {
-                                val image = future.get(20, TimeUnit.SECONDS)
+                                val remaining = chapterDeadline - System.nanoTime()
+                                if (remaining <= 0L) {
+                                    future.cancel(true)
+                                    rejectedImages++
+                                    return@forEach
+                                }
+                                val image = future.get(remaining, TimeUnit.NANOSECONDS)
                                 if (image == null) {
                                     rejectedImages++
                                 } else {
@@ -485,14 +495,12 @@ class OopsBridge(
                                     })
                                 }
                             } catch (_: Exception) {
+                                future.cancel(true)
                                 rejectedImages++
                             }
                         }
                     } finally {
                         pool.shutdownNow()
-                    }
-                    if (candidateUrls.size > 250) {
-                        error("A chapter contains more than 250 image candidates. Split the import into smaller parts.")
                     }
                     if (pageArray.length() > 0) {
                         output.put(JSONObject().apply {
