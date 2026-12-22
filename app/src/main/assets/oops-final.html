@@ -561,7 +561,13 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<from||to-from>80)return toast('Choose a valid range (maximum 81 chapters)');
   if(!window.OopsNative||!OopsNative.fetchRange)return toast('Native extractor is unavailable. Update the app build.');
   const id='fetch-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+  const extractionTimeout=setTimeout(()=>{
+    delete window.__oopsPending[id];
+    $('#go').disabled=false;$('#go').textContent='Fetch range';
+    toast('Extraction stopped after the 3-minute limit');
+  },175000);
   window.__oopsPending[id]=async result=>{
+    clearTimeout(extractionTimeout);
     $('#go').disabled=false;$('#go').textContent='Fetch range';
     if(!result.ok){toast(result.error||'Could not extract this site');return}
     try{
