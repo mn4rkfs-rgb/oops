@@ -228,14 +228,29 @@ class OopsBridge(
                     Rect(item.getInt("left"), item.getInt("top"), item.getInt("right"), item.getInt("bottom"))
                 }
                 require(rectangles.isNotEmpty()) { "لم يتم تحديد مناطق نص للتنظيف" }
-                val cleaned = runBlocking {
-                    LamaInpaintingEngine.inpaint(context, source, rectangles, emptyList(), 0.018f)
+                val (mask, report) = TextCleaningPipeline.buildMask(source, rectangles)
+                require(report.maskedPixels > 0) {
+                    "لم يتم العثور على نص داخل فقاعة موثوقة. تم الحفاظ على النصوص الخارجية والمؤثرات بدل المخاطرة بالرسم."
+                }
+                val cleaned = try {
+                    runBlocking {
+                        LamaInpaintingEngine.inpaint(context, source, emptyList(), emptyList(), 0.018f, mask)
+                    }
+                } finally {
+                    mask.recycle()
                 }
                 val output = ByteArrayOutputStream()
                 cleaned.compress(Bitmap.CompressFormat.PNG, 100, output)
                 val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
                 deliver(callbackId, JSONObject().apply {
-                    put("ok", true); put("dataUrl", "data:image/png;base64,$encoded")
+                    put("ok", true)
+                    put("dataUrl", "data:image/png;base64,$encoded")
+                    put("cleaning", JSONObject().apply {
+                        put("bubbleBlocks", report.acceptedBubbles)
+                        put("preservedOutsideBlocks", report.preservedOutside)
+                        put("uncertainBlocks", report.uncertain)
+                        put("maskedPixels", report.maskedPixels)
+                    })
                 })
                 source.recycle()
                 cleaned.recycle()
