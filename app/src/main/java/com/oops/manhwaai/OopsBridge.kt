@@ -479,7 +479,7 @@ class OopsBridge(
                                     rejectedImages++
                                     return@forEach
                                 }
-                                val image = future.get(remaining, TimeUnit.NANOSECONDS)
+                                val image = future.get(minOf(remaining, TimeUnit.SECONDS.toNanos(20)), TimeUnit.NANOSECONDS)
                                 if (image == null) {
                                     rejectedImages++
                                 } else {
