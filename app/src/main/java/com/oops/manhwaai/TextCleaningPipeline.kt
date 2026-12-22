@@ -258,7 +258,7 @@ object TextCleaningPipeline {
             (x0 > 0 && (0 until rh).any { raw[it * rw] }) ||
             (x0 + rw < imageW && (0 until rh).any { raw[it * rw + rw - 1] })
         if (leaks) return null
-        if (area < boxArea * 1.1 || area > boxArea * 40.0) return null
+        if (area < boxArea * 1.1 || (edgeMode && area > boxArea * 40.0)) return null
         if (covered.toFloat() / boxArea < if (edgeMode) .76f else .80f) return null
         val bw = maxX - minX + 1
         val bh = maxY - minY + 1
