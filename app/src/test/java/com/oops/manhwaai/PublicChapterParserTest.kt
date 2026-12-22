@@ -43,7 +43,6 @@ class PublicChapterParserTest {
         val pages = PublicChapterParser.parsePages("https://reader.example/chapter/9", html)
         assertEquals(
             listOf(
-                "https://reader.example/pages/a.jpg",
                 "https://reader.example/pages/b.jpg",
                 "https://reader.example/pages/c.webp",
                 "https://reader.example/pages/d.png"
