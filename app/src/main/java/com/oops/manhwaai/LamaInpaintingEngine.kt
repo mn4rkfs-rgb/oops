@@ -162,65 +162,77 @@ object LamaInpaintingEngine {
         width: Int,
         height: Int
     ) {
-        val total = width * height
-        val seen = BooleanArray(total)
-        val queue = IntArray(total)
-        val component = ArrayList<Int>()
-        for (start in 0 until total) {
-            if (seen[start] || (mask[start] ushr 24) == 0 || (mask[start] and 0x00FFFFFF) == 0) continue
-            component.clear()
+        val activeCount = mask.count { it == AndroidColor.WHITE }
+        if (activeCount == 0) return
+        // The queue is sized to the number of masked pixels, not the full page.
+        // This keeps very long pages from allocating another page-sized IntArray.
+        val queue = IntArray(activeCount)
+        val sentinel = 0x00FFFFFF
+        for (start in mask.indices) {
+            if (mask[start] != AndroidColor.WHITE) continue
             var head = 0
             var tail = 0
             queue[tail++] = start
-            seen[start] = true
+            mask[start] = sentinel
             var minX = width
             var minY = height
             var maxX = 0
             var maxY = 0
             while (head < tail) {
                 val idx = queue[head++]
-                component.add(idx)
                 val x = idx % width
                 val y = idx / width
                 minX = min(minX, x); minY = min(minY, y)
                 maxX = max(maxX, x); maxY = max(maxY, y)
-                if (x > 0) tail = enqueueMask(idx - 1, mask, seen, queue, tail)
-                if (x + 1 < width) tail = enqueueMask(idx + 1, mask, seen, queue, tail)
-                if (y > 0) tail = enqueueMask(idx - width, mask, seen, queue, tail)
-                if (y + 1 < height) tail = enqueueMask(idx + width, mask, seen, queue, tail)
+                if (x > 0) tail = enqueueMask(idx - 1, mask, queue, tail, sentinel)
+                if (x + 1 < width) tail = enqueueMask(idx + 1, mask, queue, tail, sentinel)
+                if (y > 0) tail = enqueueMask(idx - width, mask, queue, tail, sentinel)
+                if (y + 1 < height) tail = enqueueMask(idx + width, mask, queue, tail, sentinel)
             }
             val pad = 5
             val ring = ArrayList<Int>()
             for (y in max(0, minY - pad)..min(height - 1, maxY + pad)) {
                 for (x in max(0, minX - pad)..min(width - 1, maxX + pad)) {
                     val idx = y * width + x
-                    if ((mask[idx] ushr 24) == 0 || (mask[idx] and 0x00FFFFFF) == 0) ring.add(pixels[idx])
+                    if (mask[idx] == 0) ring.add(pixels[idx])
                 }
             }
-            if (ring.size < 30) continue
-            fun channelMedian(channel: (Int) -> Int): Int {
-                val values = ring.map(channel).sorted()
-                return values[values.size / 2]
+            var flat = false
+            var fill = 0
+            if (ring.size >= 30) {
+                fun channelMedian(channel: (Int) -> Int): Int {
+                    val values = ring.map(channel).sorted()
+                    return values[values.size / 2]
+                }
+                val r = channelMedian(AndroidColor::red)
+                val g = channelMedian(AndroidColor::green)
+                val b = channelMedian(AndroidColor::blue)
+                val meanR = ring.sumOf { AndroidColor.red(it).toDouble() } / ring.size
+                val meanG = ring.sumOf { AndroidColor.green(it).toDouble() } / ring.size
+                val meanB = ring.sumOf { AndroidColor.blue(it).toDouble() } / ring.size
+                val stdR = kotlin.math.sqrt(ring.sumOf { (AndroidColor.red(it) - meanR) * (AndroidColor.red(it) - meanR) } / ring.size)
+                val stdG = kotlin.math.sqrt(ring.sumOf { (AndroidColor.green(it) - meanG) * (AndroidColor.green(it) - meanG) } / ring.size)
+                val stdB = kotlin.math.sqrt(ring.sumOf { (AndroidColor.blue(it) - meanB) * (AndroidColor.blue(it) - meanB) } / ring.size)
+                flat = max(stdR, max(stdG, stdB)) <= 5.0
+                fill = AndroidColor.rgb(r, g, b)
             }
-            val r = channelMedian(AndroidColor::red)
-            val g = channelMedian(AndroidColor::green)
-            val b = channelMedian(AndroidColor::blue)
-            val meanR = ring.map { AndroidColor.red(it).toDouble() }.average()
-            val meanG = ring.map { AndroidColor.green(it).toDouble() }.average()
-            val meanB = ring.map { AndroidColor.blue(it).toDouble() }.average()
-            val stdR = kotlin.math.sqrt(ring.sumOf { (AndroidColor.red(it) - meanR) * (AndroidColor.red(it) - meanR) } / ring.size)
-            val stdG = kotlin.math.sqrt(ring.sumOf { (AndroidColor.green(it) - meanG) * (AndroidColor.green(it) - meanG) } / ring.size)
-            val stdB = kotlin.math.sqrt(ring.sumOf { (AndroidColor.blue(it) - meanB) * (AndroidColor.blue(it) - meanB) } / ring.size)
-            if (max(stdR, max(stdG, stdB)) <= 5.0) {
-                val fill = AndroidColor.rgb(r, g, b)
-                component.forEach { idx -> pixels[idx] = fill; mask[idx] = 0 }
+            for (i in 0 until tail) {
+                val idx = queue[i]
+                if (flat) {
+                    pixels[idx] = fill
+                    mask[idx] = 0
+                } else {
+                    mask[idx] = AndroidColor.WHITE
+                }
             }
         }
     }
 
-    private fun enqueueMask(idx: Int, mask: IntArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
-        if (!seen[idx] && (mask[idx] ushr 24) > 0 && (mask[idx] and 0x00FFFFFF) != 0) {
-            seen[idx] = true
+    private fun enqueueMask(
+        idx: Int, mask: IntArray, queue: IntArray, tail: Int, sentinel: Int
+    ): Int {
+        if (mask[idx] == AndroidColor.WHITE) {
+            mask[idx] = sentinel
             queue[tail] = idx
             return tail + 1
         }
