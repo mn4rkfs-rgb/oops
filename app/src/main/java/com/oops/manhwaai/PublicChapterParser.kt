@@ -45,7 +45,7 @@ object PublicChapterParser {
         val seen = LinkedHashSet<String>()
         val candidates = ArrayList<String>()
         fun add(raw: String) {
-            val value = raw.trim().substringBefore(Regex("\\s+(?=[0-9.]+[wx]($|\\s))")).trim().trim('"', '\\'')
+            val value = raw.trim().substringBefore(Regex("""\\s+(?=[0-9.]+[wx]($|\\s))""")).trim().trim('"', '\\'')
             if (value.isBlank() || value.startsWith("data:", true) || value.startsWith("javascript:", true) || value.startsWith("blob:", true)) return
             val resolved = runCatching { URI(baseUrl).resolve(value).normalize().toString() }.getOrNull() ?: return
             val uri = runCatching { URI(resolved) }.getOrNull() ?: return
@@ -88,7 +88,7 @@ object PublicChapterParser {
         }
 
         // Public image lists are sometimes embedded in JSON or inline JavaScript.
-        val jsonImage = Regex("(?i)(?:https?:)?//[^\\s\\\\"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s\\\\"'<>]*)?|(?:/|\\./)[^\\s\\\\"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s\\\\"'<>]*)?")
+        val jsonImage = Regex("""(?i)(?:https?:)?//[^\\s"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s"'<>]*)?|(?:/|\\./)[^\\s"'<>]+?\\.(?:jpe?g|png|webp|avif)(?:\\?[^\\s"'<>]*)?""")
         doc.select("script").forEach { script ->
             jsonImage.findAll(script.data().ifBlank { script.html() })
                 .forEach { match -> add(match.value.replace("\\\\/", "/")) }
