@@ -570,8 +570,8 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
     clearTimeout(extractionTimeout);
     $('#go').disabled=false;$('#go').textContent='Fetch range';
     if(!result.ok){toast(result.error||'Could not extract this site');return}
+    const groups=[];
     try{
-      const groups=[];
       let rejected=Number(result.rejectedImages)||0;
       for(const item of result.chapters||[]){
         const pages=[];
