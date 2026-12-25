@@ -74,7 +74,25 @@ object TextCleaningPipeline {
                 uncertain++
                 continue
             }
-            for (index in part) mask[index] = Color.WHITE
+            val area = box.width() * box.height()
+            val safePart = if (part.size * 2 >= area) {
+                val samples = ArrayList<Int>()
+                for (x in box.left until box.right) {
+                    samples.add(pixels[box.top * w + x])
+                    samples.add(pixels[(box.bottom - 1) * w + x])
+                }
+                val bg = medianColor(samples)
+                val bgLum = (Color.red(bg) + Color.green(bg) + Color.blue(bg)) / 3
+                part.filter { index ->
+                    val x = index % w
+                    val y = index / w
+                    val c = pixels[index]
+                    x in box.left until box.right && y in box.top until box.bottom &&
+                        (Color.red(c) + Color.green(c) + Color.blue(c)) / 3 < bgLum - 45
+                }.toIntArray()
+            } else part
+            if (safePart.isEmpty() || safePart.size * 2 >= area) { uncertain++; continue }
+            for (index in safePart) mask[index] = Color.WHITE
             accepted++
         }
 
