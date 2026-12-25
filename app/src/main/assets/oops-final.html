@@ -469,11 +469,13 @@ async function cleanCurrentChapter(){
     if(!result||!result.ok)throw new Error(result?.error||'Cleaning failed');
     const outputBlob=await (await fetch(result.dataUrl)).blob();
     if(!outputBlob.size)throw new Error('Cleaner returned an empty image');
+    if(!Number.isFinite(result.changedPixels)||result.changedPixels<=0)throw new Error('Cleaning failed: no changed pixels were verified');
     const nextUrl=URL.createObjectURL(outputBlob);
     const previous=page.src;
     page.src=nextUrl;
     if(previous.startsWith('blob:'))URL.revokeObjectURL(previous);
     page.st='Cleaned';
+    page.cleanError='';
     page.cleanReport={detectedTextLines:result.detectedTextLines||0,bubbleBlocks:result.bubbleBlocks||0,preservedOutsideBlocks:result.preservedOutsideBlocks||0,uncertainBlocks:result.uncertainBlocks||0,maskedPixels:result.maskedPixels||0,changedPixels:result.changedPixels||0};
     lines+=page.cleanReport.detectedTextLines;masked+=page.cleanReport.maskedPixels;changed+=page.cleanReport.changedPixels;
     cleaned++;
@@ -488,7 +490,7 @@ async function cleanCurrentChapter(){
  }finally{
   if(button){button.disabled=false;button.innerHTML=ico('clean',30)+'Auto Clean'}
  }
- if(cleaned)toast('Cleaned '+cleaned+'/'+pages.length+' pages · '+lines+' text lines'+(skipped?' · skipped '+skipped:''));
+ if(cleaned)toast('Cleaned '+cleaned+'/'+pages.length+' pages · '+changed+' changed pixels'+(skipped?' · '+firstError:''));
  else toast(firstError||'No pages could be cleaned');
 }
 $('#tb').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
