@@ -468,9 +468,19 @@ object TextCleaningPipeline {
                 if (gx in box.left until box.right && gy in box.top until box.bottom && region.inside[(gy - region.y) * region.width + gx - region.x]) grown[yy * roiW + xx] = true
             }
         }
+        // Dense masks are unsafe on transparent artwork. Retry with only the
+        // four-neighbour glyph core rather than returning a near-rectangle.
+        val safe = if (grown.count { it }.toFloat() >= boxArea * .45f) {
+            BooleanArray(grown.size) { i ->
+                val x = i % roiW
+                val y = i / roiW
+                grown[i] && x > 0 && x + 1 < roiW && y > 0 && y + 1 < roiH &&
+                    grown[i - 1] && grown[i + 1] && grown[i - roiW] && grown[i + roiW]
+            }
+        } else grown
         val result = ArrayList<Int>()
-        for (i in grown.indices) if (grown[i]) result.add((y0 + i / roiW) * imageW + x0 + i % roiW)
-        return if (result.size.toFloat() > boxArea.toFloat() * .48f) null else result.toIntArray()
+        for (i in safe.indices) if (safe[i]) result.add((y0 + i / roiW) * imageW + x0 + i % roiW)
+        return if (result.size.toFloat() >= boxArea * .45f) null else result.toIntArray()
     }
 
     private fun addWeak(idx: Int, weak: BooleanArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
