@@ -27,7 +27,7 @@ object TextCleaningPipeline {
         val maskedPixels: Int
     )
 
-    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int, val imageWidth: Int, val inside: BooleanArray)
+    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int, val imageWidth: Int, val inside: BooleanArray, val outline: Boolean = false)
 
     fun buildMask(source: Bitmap, boxes: List<Rect>): Pair<Bitmap, Report> =
         buildMaskWithText(source, boxes.map { TextBox(it, "") })
@@ -58,23 +58,18 @@ object TextCleaningPipeline {
             val box = item.rect
             val region = findBubbleRegion(pixels, w, h, box)
             if (region == null) {
-                if (isKoreanSoundEffect(item.text)) {
-                    // Korean display lettering outside bubbles is deliberately retained.
-                    outside++
-                    continue
-                }
-                val outsidePart = segmentOutsideText(pixels, w, h, box)
-                if (outsidePart == null || outsidePart.isEmpty()) {
-                    uncertain++
-                    continue
-                }
-                for (index in outsidePart) mask[index] = Color.WHITE
+                // Outside a verified speech bubble we preserve every OCR result by default.
+                // This protects SFX, narration, signs and lettering over artwork.
+                outside++
                 continue
             }
-            // For a validated speech bubble, erase the complete OCR line box.
-            // Glyph-only thresholding can miss pale/outlined lettering and leave
-            // the page looking unchanged even though OCR reported success.
-            val part = bubbleTextBoxMask(box, region)
+            // Solid bubbles can safely use the OCR line rectangle. Transparent bubbles
+            // must use glyph segmentation so artwork visible behind the text is retained.
+            val part = if (region.outline) {
+                segmentGlyphs(pixels, w, h, box, region, allowFlatFallback = false) ?: intArrayOf()
+            } else {
+                bubbleTextBoxMask(box, region)
+            }
             if (part.isEmpty()) {
                 uncertain++
                 continue
@@ -328,7 +323,7 @@ object TextCleaningPipeline {
                 inside[y * rw + x] = true
             }
         }
-        return Region(x0, y0, rw, rh, imageW, inside)
+        return Region(x0, y0, rw, rh, imageW, inside, outline = edgeMode)
     }
 
     private fun bubbleTextBoxMask(box: Rect, region: Region): IntArray {
