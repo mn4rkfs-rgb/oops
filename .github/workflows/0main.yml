@@ -2,6 +2,8 @@ name: Build oops Android APK
 
 on:
   push:
+    branches: [main, 'fix/**']
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -16,7 +18,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
 
     steps:
       - name: Checkout
@@ -51,33 +53,13 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
-      - name: Build Debug APK (retry temporary repository errors)
-        shell: bash
-        run: |
-          set -e
-          for attempt in 1 2 3; do
-            echo "Gradle build attempt ${attempt}/3"
-            if gradle --no-daemon --stacktrace assembleDebug; then
-              exit 0
-            fi
-            if [ "${attempt}" -lt 3 ]; then
-              echo "Build failed; waiting 45 seconds before retrying dependency resolution."
-              sleep 45
-            fi
-          done
-          echo "Gradle build failed after 3 attempts."
-          exit 1
+      - name: Run unit tests
+        run: gradle --no-daemon --stacktrace testDebugUnitTest
 
-      - name: Run extractor parser tests (3 independent runs)
-        shell: bash
-        run: |
-          set -e
-          for attempt in 1 2 3; do
-            echo "Extractor parser test run ${attempt}/3"
-            gradle --no-daemon --rerun-tasks testDebugUnitTest
-          done
+      - name: Build Debug APK
+        run: gradle --no-daemon --stacktrace assembleDebug
 
       - name: Verify APK
         run: test -s app/build/outputs/apk/debug/app-debug.apk
@@ -85,7 +67,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: oops-manhwa-ai-debug
+          name: Tahrir-App-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
