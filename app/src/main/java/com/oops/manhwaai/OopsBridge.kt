@@ -314,26 +314,22 @@ class OopsBridge(
             try {
                 val bytes = Base64.decode(dataUrl.substringAfter(','), Base64.DEFAULT)
                 require(bytes.isNotEmpty() && bytes.size <= 32 * 1024 * 1024) { "حجم الصورة غير مدعوم" }
-                val payload = JSONObject().apply {
-                    put("image_base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
-                    put("language", "korean")
-                    put("remove_sfx", false)
-                }.toString().toByteArray(Charsets.UTF_8)
-                connection = (java.net.URL(endpoint + "/clean").openConnection() as java.net.HttpURLConnection).apply {
+                connection = (java.net.URL(endpoint + "/clean?lang=korean&sfx=0").openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"
                     instanceFollowRedirects = false
                     connectTimeout = 20000
-                    readTimeout = 180000
+                    readTimeout = 900000
                     doOutput = true
-                    setRequestProperty("Content-Type", "application/json")
-                    setFixedLengthStreamingMode(payload.size)
+                    setRequestProperty("Content-Type", "image/png")
+                    setFixedLengthStreamingMode(bytes.size)
                 }
-                connection.outputStream.use { it.write(payload) }
-                check(connection.responseCode in 200..299) { "خدمة البوت لم تنجح (HTTP ${connection.responseCode})" }
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val result = JSONObject(body)
-                check(result.optBoolean("ok")) { result.optString("error", "فشل تنظيف البوت") }
-                val png = Base64.decode(result.getString("image_base64"), Base64.DEFAULT)
+                connection.outputStream.use { it.write(bytes) }
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    error("خدمة البوت لم تنجح (HTTP $status): $detail")
+                }
+                val png = connection.inputStream.use { it.readBytes() }
                 require(png.size >= 8 && png.take(8).map { it.toInt() and 255 } == listOf(137,80,78,71,13,10,26,10)) {
                     "خدمة البوت لم ترجع PNG صالحًا"
                 }
