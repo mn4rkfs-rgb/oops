@@ -462,8 +462,11 @@ class OopsBridge(
                     val staticPages = if (rawChapter.isNotBlank()) {
                         PublicChapterParser.parsePages(chapter.url, rawChapter).map { it.url }
                     } else emptyList()
-                    val candidateUrls = (rendered.imageUrls + staticPages).distinct()
-                        .filterNot(::isDecorativeCandidate)
+                    val staticCandidates = staticPages.distinct().filterNot(::isDecorativeCandidate)
+                    val renderedCandidates = rendered.imageUrls.distinct().filterNot(::isDecorativeCandidate)
+                    // Keep a coherent source order. Appending missing static URLs after the
+                    // rendered list can put earlier pages at the end of the chapter.
+                    val candidateUrls = if (staticCandidates.size >= renderedCandidates.size) staticCandidates else renderedCandidates
                     require(candidateUrls.size <= 250) {
                         "A chapter contains more than 250 image candidates. Split the import into smaller parts."
                     }
@@ -494,7 +497,13 @@ class OopsBridge(
                             if (result?.image == null) rejectedImages++
                             else downloaded[result.index] = result.image
                         }
-                        rejectedImages += candidateUrls.size - finished
+                        val failedPages = candidateUrls.indices.filter { downloaded[it] == null }
+                        rejectedImages += failedPages.size
+                        // Never silently import a truncated chapter as if it were complete.
+                        // The caller receives an actionable error and can retry the chapter.
+                        check(failedPages.isEmpty()) {
+                            "Incomplete chapter ${chapter.title}: ${failedPages.size} of ${candidateUrls.size} pages failed (pages ${failedPages.joinToString(",") { (it + 1).toString() }}). Retry import."
+                        }
                         downloaded.filterNotNull().forEach { image ->
                             totalBytes += image.bytes.size
                             require(totalBytes <= 80L * 1024 * 1024) {
