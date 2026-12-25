@@ -11,8 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TextCleaningPipelineTest {
     private fun page(): Bitmap = Bitmap.createBitmap(320, 220, Bitmap.Config.ARGB_8888).apply {
         eraseColor(Color.rgb(150, 150, 150))
