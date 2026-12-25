@@ -459,17 +459,18 @@ object TextCleaningPipeline {
             val x = idx % roiW
             val y = idx / roiW
             for (dy in -1..1) for (dx in -1..1) {
+                if (dx != 0 && dy != 0) continue
                 val xx = x + dx
                 val yy = y + dy
                 if (xx !in 0 until roiW || yy !in 0 until roiH) continue
                 val gx = x0 + xx
                 val gy = y0 + yy
-                if (region.inside[(gy - region.y) * region.width + gx - region.x]) grown[yy * roiW + xx] = true
+                if (gx in box.left until box.right && gy in box.top until box.bottom && region.inside[(gy - region.y) * region.width + gx - region.x]) grown[yy * roiW + xx] = true
             }
         }
         val result = ArrayList<Int>()
         for (i in grown.indices) if (grown[i]) result.add((y0 + i / roiW) * imageW + x0 + i % roiW)
-        return result.toIntArray()
+        return if (result.size.toFloat() > boxArea.toFloat() * .48f) null else result.toIntArray()
     }
 
     private fun addWeak(idx: Int, weak: BooleanArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
