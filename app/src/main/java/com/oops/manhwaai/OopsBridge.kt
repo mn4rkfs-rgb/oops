@@ -284,9 +284,85 @@ class OopsBridge(
         }
     }
 
+    /**
+     * Optional private service running the original Discord Python cleaner.
+     * No token is embedded in the APK. Configure only a trusted HTTPS endpoint.
+     */
+    @JavascriptInterface
+    fun configureBotCleaner(endpoint: String, callbackId: String) {
+        try {
+            val uri = java.net.URI(endpoint.trim())
+            require(uri.scheme == "https" && !uri.host.isNullOrBlank() &&
+                uri.userInfo == null && uri.fragment == null && uri.query == null) {
+                "أدخلي رابط خدمة البوت الخاصة عبر HTTPS فقط"
+            }
+            context.getSharedPreferences("oops_bot_cleaner", Context.MODE_PRIVATE)
+                .edit().putString("endpoint", endpoint.trim().trimEnd('/')).apply()
+            deliver(callbackId, JSONObject().put("ok", true))
+        } catch (e: Exception) {
+            deliver(callbackId, error(e))
+        }
+    }
+
+    private fun configuredBotEndpoint(): String =
+        context.getSharedPreferences("oops_bot_cleaner", Context.MODE_PRIVATE)
+            .getString("endpoint", "").orEmpty()
+
+    private fun cleanWithBot(dataUrl: String, callbackId: String, endpoint: String) {
+        worker.execute {
+            var connection: java.net.HttpURLConnection? = null
+            try {
+                val bytes = Base64.decode(dataUrl.substringAfter(','), Base64.DEFAULT)
+                require(bytes.isNotEmpty() && bytes.size <= 32 * 1024 * 1024) { "حجم الصورة غير مدعوم" }
+                val payload = JSONObject().apply {
+                    put("image_base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                    put("language", "korean")
+                    put("remove_sfx", false)
+                }.toString().toByteArray(Charsets.UTF_8)
+                connection = (java.net.URL(endpoint + "/clean").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    instanceFollowRedirects = false
+                    connectTimeout = 20000
+                    readTimeout = 180000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setFixedLengthStreamingMode(payload.size)
+                }
+                connection.outputStream.use { it.write(payload) }
+                check(connection.responseCode in 200..299) { "خدمة البوت لم تنجح (HTTP ${connection.responseCode})" }
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                val result = JSONObject(body)
+                check(result.optBoolean("ok")) { result.optString("error", "فشل تنظيف البوت") }
+                val png = Base64.decode(result.getString("image_base64"), Base64.DEFAULT)
+                require(png.size >= 8 && png.take(8).map { it.toInt() and 255 } == listOf(137,80,78,71,13,10,26,10)) {
+                    "خدمة البوت لم ترجع PNG صالحًا"
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "نتيجة البوت غير قابلة للقراءة" }
+                deliver(callbackId, JSONObject().apply {
+                    put("ok", true)
+                    put("dataUrl", "data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP))
+                    put("engine", "original-discord-bot")
+                    put("width", bounds.outWidth)
+                    put("height", bounds.outHeight)
+                })
+            } catch (e: Exception) {
+                deliver(callbackId, error(e))
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
     /** Full automatic OCR -> bubble-aware mask -> LaMa cleaning for one page. */
     @JavascriptInterface
     fun cleanAuto(dataUrl: String, callbackId: String) {
+        val botEndpoint = configuredBotEndpoint()
+        if (botEndpoint.isNotEmpty()) {
+            cleanWithBot(dataUrl, callbackId, botEndpoint)
+            return
+        }
         worker.execute {
             var source: Bitmap? = null
             var cleaned: Bitmap? = null
