@@ -564,8 +564,8 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
   const extractionTimeout=setTimeout(()=>{
     delete window.__oopsPending[id];
     $('#go').disabled=false;$('#go').textContent='Fetch range';
-    toast('Extraction stopped after the 3-minute limit');
-  },175000);
+    toast('Extraction timed out. Retry with a smaller chapter range.');
+  },Math.min(1800000,240000*(to-from+1)));
   window.__oopsPending[id]=async result=>{
     clearTimeout(extractionTimeout);
     $('#go').disabled=false;$('#go').textContent='Fetch range';
@@ -588,6 +588,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
             }catch(imageError){URL.revokeObjectURL(src);throw imageError}
           }catch(imageError){rejected++;console.warn('Skipped unreadable extracted page',imageError)}
         }
+        if(pages.length!==Number(item.pageCount))throw new Error('Incomplete chapter '+(item.name||'')+': could not open every extracted page. Retry.');
         if(pages.length)groups.push({name:item.name||('Chapter '+(groups.length+1)),pages});
       }
       if(!groups.length){toast('No free chapter pages were found');return}
@@ -603,7 +604,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
       shut();scheduleSave();
       const pageCount=groups.reduce((sum,g)=>sum+g.pages.length,0);
       toast('Imported '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
-    }catch(err){console.error(err);toast('Could not save extracted pages')}
+    }catch(err){console.error(err);for(const group of groups)for(const page of group.pages)URL.revokeObjectURL(page.src);toast(err.message||'Could not save extracted pages')}
   };
   $('#go').disabled=true;$('#go').textContent='Fetching…';
   try{OopsNative.fetchRange(u,from,to,id)}catch(err){$('#go').disabled=false;$('#go').textContent='Fetch range';toast('Extractor error')}
