@@ -535,15 +535,22 @@ class OopsBridge(
                     .filter { it.number != null && it.number >= from && it.number <= to }
                     .sortedWith(compareBy<PublicChapterParser.Chapter> { it.number ?: Double.MAX_VALUE }.thenBy { it.title })
 
-                require(chapters.isNotEmpty()) {
-                    "No public chapter links were found. Check that the page lists free chapters without requiring sign-in."
+                // A reader URL can itself be the chapter; it need not link to itself.
+                val directMatch = Regex("(?i)(?:chapter|chap|episode|ep)[-_/ .]*([0-9]+(?:\\.[0-9]+)?)")
+                    .find(runCatching { java.net.URI(indexUrl).path }.getOrNull().orEmpty())
+                val directNumber = directMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+                val selectedChapters = if (chapters.isEmpty() && directNumber != null && directNumber >= from && directNumber <= to) {
+                    listOf(PublicChapterParser.Chapter("Chapter ${directMatch.groupValues[1]}", indexUrl, directNumber))
+                } else chapters
+                require(selectedChapters.isNotEmpty()) {
+                    "No public chapter links were found in the requested range. For a direct chapter URL, choose its chapter number."
                 }
 
                 val output = JSONArray()
                 var totalBytes = 0L
                 var rejectedImages = 0
                 var emptyChapters = 0
-                chapters.forEach { chapter ->
+                selectedChapters.forEach { chapter ->
                     val rawChapter = runCatching { fetchHtml(chapter.url) }.getOrDefault("")
                     if (rawChapter.isNotBlank() && PublicChapterParser.looksRestricted(rawChapter)) {
                         rejectedImages++
@@ -566,6 +573,7 @@ class OopsBridge(
                     require(candidateUrls.size <= 250) {
                         "A chapter contains more than 250 image candidates. Split the import into smaller parts."
                     }
+                    check(candidateUrls.isNotEmpty()) { "No image candidates found for ${chapter.title}; the reader may require access or use an unsupported layout." }
                     val pageArray = JSONArray()
                     // Consume completed downloads immediately, then restore DOM order.
                     // A slow first URL must not block the other page images.
