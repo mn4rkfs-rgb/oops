@@ -336,12 +336,36 @@ class OopsBridge(
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
                 require(bounds.outWidth > 0 && bounds.outHeight > 0) { "نتيجة البوت غير قابلة للقراءة" }
+                val original = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: error("تعذر قراءة الصورة الأصلية")
+                val resultBitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                    ?: error("تعذر قراءة صورة البوت")
+                val changed: Int
+                try {
+                    require(original.width == resultBitmap.width && original.height == resultBitmap.height) {
+                        "رفض النتيجة: أبعاد الصورة تغيرت"
+                    }
+                    var count = 0
+                    val a = IntArray(original.width)
+                    val b = IntArray(original.width)
+                    for (y in 0 until original.height) {
+                        original.getPixels(a, 0, original.width, 0, y, original.width, 1)
+                        resultBitmap.getPixels(b, 0, original.width, 0, y, original.width, 1)
+                        for (x in a.indices) if (a[x] != b[x]) count++
+                    }
+                    require(count > 0) { "فشل التنظيف: البوت أعاد صورة مطابقة للأصل" }
+                    changed = count
+                } finally {
+                    original.recycle()
+                    resultBitmap.recycle()
+                }
                 deliver(callbackId, JSONObject().apply {
                     put("ok", true)
                     put("dataUrl", "data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP))
                     put("engine", "original-discord-bot")
                     put("width", bounds.outWidth)
                     put("height", bounds.outHeight)
+                    put("changedPixels", changed)
                 })
             } catch (e: Exception) {
                 deliver(callbackId, error(e))
