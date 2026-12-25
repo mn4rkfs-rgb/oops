@@ -65,7 +65,7 @@ object TextCleaningPipeline {
             }
             // Solid bubbles can safely use the OCR line rectangle. Transparent bubbles
             // must use glyph segmentation so artwork visible behind the text is retained.
-            val part = if (region.outline) {
+            val part = if (region.outline || hasArtwork(pixels, w, h, box)) {
                 segmentGlyphs(pixels, w, h, box, region, allowFlatFallback = false) ?: intArrayOf()
             } else {
                 bubbleTextBoxMask(box, region)
@@ -81,6 +81,19 @@ object TextCleaningPipeline {
         val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         result.setPixels(mask, 0, w, 0, 0, w, h)
         return result to Report(accepted, outside, uncertain, mask.count { it != 0 })
+    }
+
+    private fun hasArtwork(p: IntArray, w: Int, h: Int, box: Rect): Boolean {
+        val samples = ArrayList<Int>()
+        val pad = max(4, box.height() / 3)
+        for (y in max(0, box.top - pad) until min(h, box.bottom + pad)) {
+            for (x in max(0, box.left - pad) until min(w, box.right + pad)) {
+                if (x !in box.left until box.right || y !in box.top until box.bottom) samples.add(p[y * w + x])
+            }
+        }
+        if (samples.isEmpty()) return true
+        val bg = medianColor(samples)
+        return samples.count { colorDistance(it, bg) > 24f } > samples.size / 20
     }
 
     private fun findBubbleRegion(p: IntArray, w: Int, h: Int, box: Rect): Region? {
@@ -381,7 +394,7 @@ object TextCleaningPipeline {
         for (y in max(0, box.top - pad) until min(imageH, box.bottom + pad)) {
             for (x in max(0, box.left - pad) until min(imageW, box.right + pad)) {
                 if (x < box.left - 2 || x >= box.right + 2 || y < box.top - 2 || y >= box.bottom + 2) {
-                    if (region.inside[(y - region.y) * region.width + (x - region.x)]) {
+                    if (x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height && region.inside[(y - region.y) * region.width + (x - region.x)]) {
                         ring.add(p[y * imageW + x])
                     }
                 }
