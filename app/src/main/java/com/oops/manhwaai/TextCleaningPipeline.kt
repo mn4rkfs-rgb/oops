@@ -58,9 +58,19 @@ object TextCleaningPipeline {
             val box = item.rect
             val region = findBubbleRegion(pixels, w, h, box)
             if (region == null) {
-                // Outside a verified speech bubble we preserve every OCR result by default.
-                // This protects SFX, narration, signs and lettering over artwork.
-                outside++
+                // Port of bot_fixed.py's conservative white-text fallback:
+                // only accept dark glyph pixels when the OCR crop has a substantial,
+                // nearly-white low-saturation background and a white halo around strokes.
+                // Never paint the complete OCR rectangle.
+                val fallback = whiteBackgroundGlyphMask(pixels, w, h, box)
+                if (fallback.isNotEmpty()) {
+                    fallback.forEach { mask[it] = Color.WHITE }
+                    accepted++
+                } else {
+                    // Outside a verified bubble and without the bot's white-background
+                    // evidence, preserve SFX, narration, signs and artwork lettering.
+                    outside++
+                }
                 continue
             }
             // Solid bubbles can safely use the OCR line rectangle. Transparent bubbles
@@ -99,6 +109,71 @@ object TextCleaningPipeline {
         val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         result.setPixels(mask, 0, w, 0, 0, w, h)
         return result to Report(accepted, outside, uncertain, mask.count { it != 0 })
+    }
+
+    /**
+     * On-device port of bot_fixed.py's white_text_fallback branch.
+     * The original Python cleaner accepts this only when the OCR box is mostly
+     * bright/neutral, contains dark strokes, and those strokes have a bright halo.
+     */
+    private fun whiteBackgroundGlyphMask(p: IntArray, w: Int, h: Int, box: Rect): IntArray {
+        val area = box.width().toLong() * box.height()
+        if (area < 16L || area > 250_000L) return intArrayOf()
+        val total = area.toInt()
+        val dark = BooleanArray(total)
+        val bright = BooleanArray(total)
+        var darkCount = 0
+        var brightCount = 0
+        for (y in box.top until box.bottom) {
+            for (x in box.left until box.right) {
+                val c = p[y * w + x]
+                val i = (y - box.top) * box.width() + (x - box.left)
+                val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+                val gray = (0.299f * r + 0.587f * g + 0.114f * b).toInt()
+                val maxC = max(r, max(g, b))
+                val minC = min(r, min(g, b))
+                val saturation = if (maxC == 0) 0 else (maxC - minC) * 255 / maxC
+                if (gray >= 205 && saturation <= 55) { bright[i] = true; brightCount++ }
+                if (gray <= 130) { dark[i] = true; darkCount++ }
+            }
+        }
+        if (brightCount.toFloat() / total < 0.45f || darkCount.toFloat() / total < 0.01f) return intArrayOf()
+
+        // Match the Python 9x9 dilation halo check: a dark pixel cluster must be
+        // surrounded by enough bright pixels, not merely sitting on a textured patch.
+        var haloBright = 0
+        var haloTotal = 0
+        for (y in 0 until box.height()) for (x in 0 until box.width()) {
+            val i = y * box.width() + x
+            if (!dark[i]) continue
+            for (dy in -4..4) for (dx in -4..4) {
+                val xx = x + dx; val yy = y + dy
+                if (xx !in 0 until box.width() || yy !in 0 until box.height()) continue
+                val j = yy * box.width() + xx
+                if (dark[j]) continue
+                haloTotal++
+                if (bright[j]) haloBright++
+            }
+        }
+        if (haloTotal == 0 || haloBright.toFloat() / haloTotal < 0.40f) return intArrayOf()
+
+        // Port of the Python polygon-limited 3x3 stroke dilation, clipped to OCR bounds.
+        val result = ArrayList<Int>(darkCount * 2)
+        val grown = BooleanArray(total)
+        for (y in 0 until box.height()) for (x in 0 until box.width()) {
+            val i = y * box.width() + x
+            if (!dark[i]) continue
+            for (dy in -1..1) for (dx in -1..1) {
+                val xx = x + dx; val yy = y + dy
+                if (xx in 0 until box.width() && yy in 0 until box.height()) grown[yy * box.width() + xx] = true
+            }
+        }
+        for (i in grown.indices) if (grown[i]) {
+            val x = box.left + i % box.width()
+            val y = box.top + i / box.width()
+            result.add(y * w + x)
+        }
+        return result.toIntArray()
     }
 
     private fun hasArtwork(p: IntArray, w: Int, h: Int, box: Rect): Boolean {
