@@ -36,8 +36,7 @@ jobs:
           d=ImageDraw.Draw(im)
           d.ellipse((50,50,590,430),fill='white',outline='black',width=4)
           f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',42)
-          d.multiline_text((155,180),'HELLO
-WORLD',font=f,fill='black',spacing=8)
+          d.multiline_text((155,180),'HELLO\nWORLD',font=f,fill='black',spacing=8)
           im.save('test_input.png')
           assert bot.init_worker(2,'en') and bot.ping()
           stats=bot.process_image('test_input.png','test_output.png',False)
