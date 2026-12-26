@@ -764,7 +764,34 @@ def build_mask(rgb, polys, include_sfx):
 
         for ids, kind, region, urect in units:
             if kind is None and not include_sfx:
-                stats["blocks"].append((urect, "kept"))
+                # Conservative fallback: accept only dark OCR strokes on a
+                # bright, locally uniform background. Never fill the whole OCR box.
+                for i in ids:
+                    poly, rect = items[i]
+                    x0, y0, x1, y1 = rect
+                    crop = rgb[y0:y1, x0:x1]
+                    if crop.size == 0:
+                        continue
+                    g = gray[y0:y1, x0:x1]
+                    hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+                    bright = (g >= 205) & (hsv[:, :, 1] <= 55)
+                    dark = g <= 100
+                    if bright.mean() < 0.60 or dark.mean() < 0.01:
+                        continue
+                    # Require a substantial white halo around dark pixels.
+                    halo = cv2.dilate(dark.astype(np.uint8), _ellipse(9)) > 0
+                    if bright[halo & ~dark].mean() < 0.65:
+                        continue
+                    pm = np.zeros(g.shape, np.uint8)
+                    local = np.asarray(poly, dtype=np.int32) - np.array([x0,y0])
+                    cv2.fillPoly(pm, [local], 1)
+                    strokes = (dark & (pm > 0)).astype(np.uint8)
+                    if strokes.sum() < 4:
+                        continue
+                    strokes = cv2.dilate(strokes, _ellipse(3))
+                    mask[y0:y1, x0:x1] |= strokes
+                    stats["uncertain"].append(rect)
+                    stats["blocks"].append((rect, "white_text_fallback"))
                 continue
             for i in ids:
                 poly, rect = items[i]
