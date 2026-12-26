@@ -16,6 +16,16 @@ def _cpu_jit_load(*args, **kwargs):
     return _original_jit_load(*args, **kwargs)
 torch.jit.load = _cpu_jit_load
 import bot_fixed as bot
+import numpy as np
+_original_detect = bot.detect_text
+def _detect_with_ocr_fallback(rgb):
+    boxes = _original_detect(rgb)
+    if boxes:
+        return boxes
+    # PaddleOCR wrapper fallback only when the original detector returns no boxes.
+    result = bot._OCR.ocr(np.ascontiguousarray(rgb[:, :, ::-1]), det=True, rec=False, cls=False)
+    return [p for item in (result or []) if (p := bot._extract_points(item)) is not None]
+bot.detect_text = _detect_with_ocr_fallback
 
 LANGS={"en","korean","japan","ch","ar"}
 MAX_BYTES=32*1024*1024
