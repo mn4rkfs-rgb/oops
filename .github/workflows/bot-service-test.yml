@@ -64,6 +64,39 @@ jobs:
           print('stats:',stats,'changed pixels:',int(changed.sum()))
           assert changed.sum()>0, 'Original cleaner returned an unchanged image'
           PY
+      - name: Test actual HTTP cleaner endpoint end to end
+        working-directory: bot-service
+        env:
+          OCR_LANG: en
+          USE_LAMA: '1'
+          LOW_MEMORY: '1'
+          THREADS_PER_WORKER: '2'
+        run: |
+          python -m pip install httpx
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from PIL import Image
+          from io import BytesIO
+          import numpy as np
+          from service import app
+          original = open('test_input.png','rb').read()
+          with TestClient(app) as client:
+              health = client.get('/health')
+              print('health:', health.status_code, health.json())
+              assert health.status_code == 200
+              response = client.post('/clean?lang=en&sfx=0', content=original, headers={'Content-Type':'image/png'})
+              print('clean:', response.status_code, response.text[:300] if response.status_code != 200 else response.headers)
+              assert response.status_code == 200
+              a = np.asarray(Image.open(BytesIO(original)).convert('RGB'))
+              b = np.asarray(Image.open(BytesIO(response.content)).convert('RGB'))
+              assert a.shape == b.shape
+              changed = int(np.any(a != b, axis=2).sum())
+              print('HTTP changed pixels:', changed)
+              assert changed > 0
+              open('test_http_output.png','wb').write(response.content)
+              assert client.post('/clean?lang=korean',content=original).status_code == 400
+              assert client.post('/clean?lang=en',content=b'').status_code == 400
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
