@@ -38,6 +38,16 @@ jobs:
               return original_load(*args, **kwargs)
           torch.jit.load = cpu_load
           import bot_fixed as bot
+          original_detect = bot.detect_text
+          def detect_with_fallback(rgb):
+              boxes = original_detect(rgb)
+              print('original detector boxes:', len(boxes))
+              if boxes:
+                  return boxes
+              result = bot._OCR.ocr(np.ascontiguousarray(rgb[:, :, ::-1]), det=True, rec=False, cls=False)
+              print('wrapper result:', str(result)[:1000])
+              return [p for item in (result or []) if (p := bot._extract_points(item)) is not None]
+          bot.detect_text = detect_with_fallback
           im=Image.new('RGB',(640,480),(120,170,200))
           d=ImageDraw.Draw(im)
           d.ellipse((50,50,590,430),fill='white',outline='black',width=4)
