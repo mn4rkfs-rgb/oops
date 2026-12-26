@@ -31,6 +31,12 @@ jobs:
           python - <<'PY'
           from PIL import Image, ImageDraw, ImageFont
           import numpy as np
+          import torch
+          original_load = torch.jit.load
+          def cpu_load(*args, **kwargs):
+              kwargs['map_location'] = 'cpu'
+              return original_load(*args, **kwargs)
+          torch.jit.load = cpu_load
           import bot_fixed as bot
           im=Image.new('RGB',(640,480),(120,170,200))
           d=ImageDraw.Draw(im)
