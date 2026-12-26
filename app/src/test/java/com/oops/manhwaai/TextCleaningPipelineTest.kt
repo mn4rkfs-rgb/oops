@@ -148,6 +148,30 @@ class TextCleaningPipelineTest {
     }
 
     @Test
+    fun botWhiteBackgroundFallbackMasksDarkGlyphsWithoutPaintingWholeBox() {
+        val bitmap = page()
+        val canvas = Canvas(bitmap)
+        val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        canvas.drawRoundRect(RectF(65f, 45f, 255f, 175f), 24f, 24f, white)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 27f }
+        canvas.drawText("HELLO", 103f, 116f, textPaint)
+
+        // Deliberately broad OCR box reaches outside the bubble, forcing the
+        // conservative fallback path rather than relying on bubble classification.
+        val box = Rect(98, 88, 211, 123)
+        val (mask, report) = TextCleaningPipeline.buildMaskWithText(
+            bitmap, listOf(TextCleaningPipeline.TextBox(box, "HELLO"))
+        )
+        try {
+            assertTrue("Bot fallback should recover dark glyph pixels", report.maskedPixels > 0)
+            assertTrue("Fallback must not paint the complete OCR rectangle", report.maskedPixels < box.width() * box.height())
+        } finally {
+            mask.recycle()
+            bitmap.recycle()
+        }
+    }
+
+    @Test
     fun blankPageWithNoOcrBoxesDoesNotCreateMask() {
         val bitmap = page()
         val (mask, report) = TextCleaningPipeline.buildMaskWithText(bitmap, emptyList())
