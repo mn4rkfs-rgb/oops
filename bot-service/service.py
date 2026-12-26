@@ -8,6 +8,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
+import torch
+# Force the original LaMa loader to deserialize CUDA-authored weights on CPU.
+_original_jit_load = torch.jit.load
+def _cpu_jit_load(*args, **kwargs):
+    kwargs['map_location'] = 'cpu'
+    return _original_jit_load(*args, **kwargs)
+torch.jit.load = _cpu_jit_load
 import bot_fixed as bot
 
 LANGS={"en","korean","japan","ch","ar"}
