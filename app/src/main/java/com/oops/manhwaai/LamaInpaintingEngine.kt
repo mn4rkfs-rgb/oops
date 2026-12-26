@@ -138,10 +138,11 @@ object LamaInpaintingEngine {
                                 if (sx >= width) continue
                                 val p = y * SIZE + x
                                 if (maskData[p] <= 0f) continue
-                                // The ONNX model operates on normalized RGB floats (0..1), not byte values.
-                                val r = (output[p] * 255f).roundToInt().coerceIn(0, 255)
-                                val g = (output[pixelCount + p] * 255f).roundToInt().coerceIn(0, 255)
-                                val b = (output[2 * pixelCount + p] * 255f).roundToInt().coerceIn(0, 255)
+                                // This checkpoint exposes output RGB in byte scale (0..255).
+                                // Multiplying by 255 again saturates almost every repaired pixel to white.
+                                val r = output[p].roundToInt().coerceIn(0, 255)
+                                val g = output[pixelCount + p].roundToInt().coerceIn(0, 255)
+                                val b = output[2 * pixelCount + p].roundToInt().coerceIn(0, 255)
                                 outPixels[sy * width + sx] = AndroidColor.argb(AndroidColor.alpha(sourcePixels[sy * width + sx]), r, g, b)
                             }
                         }

@@ -284,9 +284,105 @@ class OopsBridge(
         }
     }
 
+    /**
+     * Optional private service running the original Discord Python cleaner.
+     * No token is embedded in the APK. Configure only a trusted HTTPS endpoint.
+     */
+    @JavascriptInterface
+    fun configureBotCleaner(endpoint: String, callbackId: String) {
+        try {
+            val uri = java.net.URI(endpoint.trim())
+            require(uri.scheme == "https" && !uri.host.isNullOrBlank() &&
+                uri.userInfo == null && uri.fragment == null && uri.query == null) {
+                "أدخلي رابط خدمة البوت الخاصة عبر HTTPS فقط"
+            }
+            context.getSharedPreferences("oops_bot_cleaner", Context.MODE_PRIVATE)
+                .edit().putString("endpoint", endpoint.trim().trimEnd('/')).apply()
+            deliver(callbackId, JSONObject().put("ok", true))
+        } catch (e: Exception) {
+            deliver(callbackId, error(e))
+        }
+    }
+
+    private fun configuredBotEndpoint(): String =
+        context.getSharedPreferences("oops_bot_cleaner", Context.MODE_PRIVATE)
+            .getString("endpoint", "").orEmpty()
+
+    private fun cleanWithBot(dataUrl: String, callbackId: String, endpoint: String) {
+        worker.execute {
+            var connection: java.net.HttpURLConnection? = null
+            try {
+                val bytes = Base64.decode(dataUrl.substringAfter(','), Base64.DEFAULT)
+                require(bytes.isNotEmpty() && bytes.size <= 32 * 1024 * 1024) { "حجم الصورة غير مدعوم" }
+                connection = (java.net.URL(endpoint + "/clean?lang=korean&sfx=0").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    instanceFollowRedirects = false
+                    connectTimeout = 20000
+                    readTimeout = 900000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "image/png")
+                    setFixedLengthStreamingMode(bytes.size)
+                }
+                connection.outputStream.use { it.write(bytes) }
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    error("خدمة البوت لم تنجح (HTTP $status): $detail")
+                }
+                val png = connection.inputStream.use { it.readBytes() }
+                require(png.size >= 8 && png.take(8).map { it.toInt() and 255 } == listOf(137,80,78,71,13,10,26,10)) {
+                    "خدمة البوت لم ترجع PNG صالحًا"
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "نتيجة البوت غير قابلة للقراءة" }
+                val original = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: error("تعذر قراءة الصورة الأصلية")
+                val resultBitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                    ?: error("تعذر قراءة صورة البوت")
+                val changed: Int
+                try {
+                    require(original.width == resultBitmap.width && original.height == resultBitmap.height) {
+                        "رفض النتيجة: أبعاد الصورة تغيرت"
+                    }
+                    var count = 0
+                    val a = IntArray(original.width)
+                    val b = IntArray(original.width)
+                    for (y in 0 until original.height) {
+                        original.getPixels(a, 0, original.width, 0, y, original.width, 1)
+                        resultBitmap.getPixels(b, 0, original.width, 0, y, original.width, 1)
+                        for (x in a.indices) if (a[x] != b[x]) count++
+                    }
+                    require(count > 0) { "فشل التنظيف: البوت أعاد صورة مطابقة للأصل" }
+                    changed = count
+                } finally {
+                    original.recycle()
+                    resultBitmap.recycle()
+                }
+                deliver(callbackId, JSONObject().apply {
+                    put("ok", true)
+                    put("dataUrl", "data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP))
+                    put("engine", "original-discord-bot")
+                    put("width", bounds.outWidth)
+                    put("height", bounds.outHeight)
+                    put("changedPixels", changed)
+                })
+            } catch (e: Exception) {
+                deliver(callbackId, error(e))
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
     /** Full automatic OCR -> bubble-aware mask -> LaMa cleaning for one page. */
     @JavascriptInterface
     fun cleanAuto(dataUrl: String, callbackId: String) {
+        val botEndpoint = configuredBotEndpoint()
+        if (botEndpoint.isNotEmpty()) {
+            cleanWithBot(dataUrl, callbackId, botEndpoint)
+            return
+        }
         worker.execute {
             var source: Bitmap? = null
             var cleaned: Bitmap? = null
@@ -439,15 +535,22 @@ class OopsBridge(
                     .filter { it.number != null && it.number >= from && it.number <= to }
                     .sortedWith(compareBy<PublicChapterParser.Chapter> { it.number ?: Double.MAX_VALUE }.thenBy { it.title })
 
-                require(chapters.isNotEmpty()) {
-                    "No public chapter links were found. Check that the page lists free chapters without requiring sign-in."
+                // A reader URL can itself be the chapter; it need not link to itself.
+                val directMatch = Regex("(?i)(?:chapter|chap|episode|ep)[-_/ .]*([0-9]+(?:\\.[0-9]+)?)")
+                    .find(runCatching { java.net.URI(indexUrl).path }.getOrNull().orEmpty())
+                val directNumber = directMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+                val selectedChapters = if (chapters.isEmpty() && directNumber != null && directNumber >= from && directNumber <= to) {
+                    listOf(PublicChapterParser.Chapter("Chapter ${directMatch.groupValues[1]}", indexUrl, directNumber))
+                } else chapters
+                require(selectedChapters.isNotEmpty()) {
+                    "No public chapter links were found in the requested range. For a direct chapter URL, choose its chapter number."
                 }
 
                 val output = JSONArray()
                 var totalBytes = 0L
                 var rejectedImages = 0
                 var emptyChapters = 0
-                chapters.forEach { chapter ->
+                selectedChapters.forEach { chapter ->
                     val rawChapter = runCatching { fetchHtml(chapter.url) }.getOrDefault("")
                     if (rawChapter.isNotBlank() && PublicChapterParser.looksRestricted(rawChapter)) {
                         rejectedImages++
@@ -462,11 +565,15 @@ class OopsBridge(
                     val staticPages = if (rawChapter.isNotBlank()) {
                         PublicChapterParser.parsePages(chapter.url, rawChapter).map { it.url }
                     } else emptyList()
-                    val candidateUrls = (rendered.imageUrls + staticPages).distinct()
-                        .filterNot(::isDecorativeCandidate)
+                    val staticCandidates = staticPages.distinct().filterNot(::isDecorativeCandidate)
+                    val renderedCandidates = rendered.imageUrls.distinct().filterNot(::isDecorativeCandidate)
+                    // Keep a coherent source order. Appending missing static URLs after the
+                    // rendered list can put earlier pages at the end of the chapter.
+                    val candidateUrls = if (staticCandidates.size >= renderedCandidates.size) staticCandidates else renderedCandidates
                     require(candidateUrls.size <= 250) {
                         "A chapter contains more than 250 image candidates. Split the import into smaller parts."
                     }
+                    check(candidateUrls.isNotEmpty()) { "No image candidates found for ${chapter.title}; the reader may require access or use an unsupported layout." }
                     val pageArray = JSONArray()
                     // Consume completed downloads immediately, then restore DOM order.
                     // A slow first URL must not block the other page images.
@@ -494,7 +601,13 @@ class OopsBridge(
                             if (result?.image == null) rejectedImages++
                             else downloaded[result.index] = result.image
                         }
-                        rejectedImages += candidateUrls.size - finished
+                        val failedPages = candidateUrls.indices.filter { downloaded[it] == null }
+                        rejectedImages += failedPages.size
+                        // Never silently import a truncated chapter as if it were complete.
+                        // The caller receives an actionable error and can retry the chapter.
+                        check(failedPages.isEmpty()) {
+                            "Incomplete chapter ${chapter.title}: ${failedPages.size} of ${candidateUrls.size} pages failed (pages ${failedPages.joinToString(",") { (it + 1).toString() }}). Retry import."
+                        }
                         downloaded.filterNotNull().forEach { image ->
                             totalBytes += image.bytes.size
                             require(totalBytes <= 80L * 1024 * 1024) {

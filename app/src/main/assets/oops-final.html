@@ -469,11 +469,13 @@ async function cleanCurrentChapter(){
     if(!result||!result.ok)throw new Error(result?.error||'Cleaning failed');
     const outputBlob=await (await fetch(result.dataUrl)).blob();
     if(!outputBlob.size)throw new Error('Cleaner returned an empty image');
+    if(!Number.isFinite(result.changedPixels)||result.changedPixels<=0)throw new Error('Cleaning failed: no changed pixels were verified');
     const nextUrl=URL.createObjectURL(outputBlob);
     const previous=page.src;
     page.src=nextUrl;
     if(previous.startsWith('blob:'))URL.revokeObjectURL(previous);
     page.st='Cleaned';
+    page.cleanError='';
     page.cleanReport={detectedTextLines:result.detectedTextLines||0,bubbleBlocks:result.bubbleBlocks||0,preservedOutsideBlocks:result.preservedOutsideBlocks||0,uncertainBlocks:result.uncertainBlocks||0,maskedPixels:result.maskedPixels||0,changedPixels:result.changedPixels||0};
     lines+=page.cleanReport.detectedTextLines;masked+=page.cleanReport.maskedPixels;changed+=page.cleanReport.changedPixels;
     cleaned++;
@@ -488,7 +490,7 @@ async function cleanCurrentChapter(){
  }finally{
   if(button){button.disabled=false;button.innerHTML=ico('clean',30)+'Auto Clean'}
  }
- if(cleaned)toast('Cleaned '+cleaned+'/'+pages.length+' pages · '+lines+' text lines'+(skipped?' · skipped '+skipped:''));
+ if(cleaned)toast('Cleaned '+cleaned+'/'+pages.length+' pages · '+changed+' changed pixels'+(skipped?' · '+firstError:''));
  else toast(firstError||'No pages could be cleaned');
 }
 $('#tb').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
@@ -564,14 +566,14 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
   const extractionTimeout=setTimeout(()=>{
     delete window.__oopsPending[id];
     $('#go').disabled=false;$('#go').textContent='Fetch range';
-    toast('Extraction stopped after the 3-minute limit');
-  },175000);
+    toast('Extraction timed out. Retry with a smaller chapter range.');
+  },Math.min(1800000,240000*(to-from+1)));
   window.__oopsPending[id]=async result=>{
     clearTimeout(extractionTimeout);
     $('#go').disabled=false;$('#go').textContent='Fetch range';
     if(!result.ok){toast(result.error||'Could not extract this site');return}
+    const groups=[];
     try{
-      const groups=[];
       let rejected=Number(result.rejectedImages)||0;
       for(const item of result.chapters||[]){
         const pages=[];
@@ -588,6 +590,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
             }catch(imageError){URL.revokeObjectURL(src);throw imageError}
           }catch(imageError){rejected++;console.warn('Skipped unreadable extracted page',imageError)}
         }
+        if(pages.length!==Number(item.pageCount))throw new Error('Incomplete chapter '+(item.name||'')+': could not open every extracted page. Retry.');
         if(pages.length)groups.push({name:item.name||('Chapter '+(groups.length+1)),pages});
       }
       if(!groups.length){toast('No free chapter pages were found');return}
@@ -603,7 +606,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
       shut();scheduleSave();
       const pageCount=groups.reduce((sum,g)=>sum+g.pages.length,0);
       toast('Imported '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
-    }catch(err){console.error(err);toast('Could not save extracted pages')}
+    }catch(err){console.error(err);for(const group of groups)for(const page of group.pages)URL.revokeObjectURL(page.src);toast(err.message||'Could not save extracted pages')}
   };
   $('#go').disabled=true;$('#go').textContent='Fetching…';
   try{OopsNative.fetchRange(u,from,to,id)}catch(err){$('#go').disabled=false;$('#go').textContent='Fetch range';toast('Extractor error')}
@@ -645,10 +648,11 @@ $('#cfg').onclick=()=>{sheet(`<h2>Settings</h2>
 
 /* editor */
 function P(){return ch[ci].pages[pi]}
+let editRenderToken=0;
 function edit(){
-  const p=P(),pg=$('#pg');$('#ename').textContent=p.n;
+  const p=P(),pg=$('#pg'),token=++editRenderToken;$('#ename').textContent=p.n;
   const hgt=p.src?Math.min(Math.round(300*p.h/p.w),6000):420;pg.style.height=hgt+'px';
-  const ec=$('#ec');ec.width=600;ec.height=hgt*2;if(p.er){const g=new Image();g.onload=()=>ec.getContext('2d').drawImage(g,0,0);g.src=p.er}
+  const ec=$('#ec');ec.width=p.src?p.w:600;ec.height=p.src?p.h:hgt*2;if(p.er){const g=new Image();g.onload=()=>{if(token===editRenderToken&&P()===p)ec.getContext('2d').drawImage(g,0,0)};g.src=p.er}
   if(!window._k){hist.length=0;hi=-1;snap()}cmp=false;$('#cmp').classList.remove('act');setTool('');
   ['bf','af'].forEach(id=>{const l=$('#'+id);l.className='ly'+(p.src?' im':'');l.style.backgroundImage=p.src?`url(${p.src})`:''});
   $('#fo').innerHTML=fonts.map((f,i)=>`<option value="${i}">${f[0]}</option>`).join('');
@@ -685,7 +689,7 @@ let locked=false,cmp=false,hist=[],hi=-1;
 $('#ebtn').innerHTML=[['un','undo','Undo'],['re','redo','Redo'],['lk','unlock','Lock text'],['cmp','cmpi','Before and after'],['gd','grid','Grid']].map(([id,i,n])=>`<button id='${id}' aria-label='${n}'>${ico(i,26)}</button>`).join('');
 function snap(){const p=P();hist.length=hi+1;hist.push(JSON.stringify({o:p.o,er:p.er||null}));if(hist.length>30)hist.shift();hi=hist.length-1;ub()}
 function ub(){$('#un').disabled=hi<1;$('#re').disabled=hi>=hist.length-1}
-function restore(){const s=JSON.parse(hist[hi]),p=P();p.o=s.o;p.er=s.er;window._k=1;edit();window._k=0}
+function restore(){const s=JSON.parse(hist[hi]),p=P();p.o=s.o;p.er=s.er;window._k=1;edit();window._k=0;ub()}
 function chk(){if(!$('#edit.on'))return;const p=P();if(JSON.stringify({o:p.o,er:p.er||null})!==hist[hi])snap()}
 ['pointerup','click','change'].forEach(ev=>addEventListener(ev,()=>setTimeout(chk,0)));
 $('#un').onclick=()=>{if(hi>0){hi--;restore()}};
@@ -716,10 +720,11 @@ if(k==='edit'||k==='eraser'){setTool(tool===k?'':k);return}
 setTool('');
 if(k==='img')addImg();else if(k==='crop')cropSheet();else if(k==='split')splitSheet();else mergeNext()};
 const ecv=$('#ec');let lp=null,dn=false;
-function stroke(e){const r=ecv.getBoundingClientRect(),k=ecv.width/r.width,x=ecv.getContext('2d'),px=(e.clientX-r.left)*k,py=(e.clientY-r.top)*k;x.strokeStyle='#fff';x.lineWidth=44;x.lineCap='round';x.beginPath();x.moveTo(lp?lp[0]:px,lp?lp[1]:py);x.lineTo(px+.01,py);x.stroke();lp=[px,py]}
+function stroke(e){const r=ecv.getBoundingClientRect(),kx=ecv.width/r.width,ky=ecv.height/r.height,x=ecv.getContext('2d'),px=(e.clientX-r.left)*kx,py=(e.clientY-r.top)*ky;x.strokeStyle='#fff';x.lineWidth=44*ecv.width/r.width;x.lineCap='round';x.beginPath();x.moveTo(lp?lp[0]:px,lp?lp[1]:py);x.lineTo(px+.01,py);x.stroke();lp=[px,py]}
 ecv.addEventListener('pointerdown',e=>{dn=true;lp=null;ecv.setPointerCapture(e.pointerId);stroke(e)});
 ecv.addEventListener('pointermove',e=>{if(dn)stroke(e)});
-ecv.addEventListener('pointerup',()=>{if(dn){dn=false;lp=null;P().er=ecv.toDataURL()}});
+function finishStroke(){if(dn){dn=false;lp=null;P().er=ecv.toDataURL('image/png');chk()}}
+['pointerup','pointercancel','lostpointercapture'].forEach(ev=>ecv.addEventListener(ev,finishStroke));
 function addImg(){const f=document.createElement('input');f.type='file';f.accept='image/*';f.multiple=true;f.onchange=()=>{const a=[...f.files].map(x=>pageFrom(x,x.name));if(a.length){ch[ci].pages.splice(pi+1,0,...a);toast('Added '+a.length+' page'+(a.length>1?'s':''))}};f.click()}
 async function mergeNext(){const c=ch[ci],a=c.pages[pi],b=c.pages[pi+1];if(!b)return toast('This is the last page');if(!a.src||!b.src)return toast('Merge works on uploaded images');
 try{const bl=await mergeImgs([a,b]);c.pages.splice(pi,2,pageFrom(bl,a.n));toast('Merged with the next page')}catch(e){toast('Too tall to merge')}}

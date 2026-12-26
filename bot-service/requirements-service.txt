@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+discord.py==2.7.1
+paddleocr==2.7.3
+paddlepaddle==2.6.2
+simple-lama-inpainting==0.1.0
+numpy==1.26.4
+opencv-python-headless==4.6.0.66
+gdown==6.5.2
+python-dotenv
+Pillow
+aiohttp

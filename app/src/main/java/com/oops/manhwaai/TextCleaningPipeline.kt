@@ -27,7 +27,7 @@ object TextCleaningPipeline {
         val maskedPixels: Int
     )
 
-    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int, val imageWidth: Int, val inside: BooleanArray)
+    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int, val imageWidth: Int, val inside: BooleanArray, val outline: Boolean = false)
 
     fun buildMask(source: Bitmap, boxes: List<Rect>): Pair<Bitmap, Report> =
         buildMaskWithText(source, boxes.map { TextBox(it, "") })
@@ -58,34 +58,135 @@ object TextCleaningPipeline {
             val box = item.rect
             val region = findBubbleRegion(pixels, w, h, box)
             if (region == null) {
-                if (isKoreanSoundEffect(item.text)) {
-                    // Korean display lettering outside bubbles is deliberately retained.
+                // Port of bot_fixed.py's conservative white-text fallback:
+                // only accept dark glyph pixels when the OCR crop has a substantial,
+                // nearly-white low-saturation background and a white halo around strokes.
+                // Never paint the complete OCR rectangle.
+                val fallback = whiteBackgroundGlyphMask(pixels, w, h, box)
+                if (fallback.isNotEmpty()) {
+                    fallback.forEach { mask[it] = Color.WHITE }
+                    accepted++
+                } else {
+                    // Outside a verified bubble and without the bot's white-background
+                    // evidence, preserve SFX, narration, signs and artwork lettering.
                     outside++
-                    continue
                 }
-                val outsidePart = segmentOutsideText(pixels, w, h, box)
-                if (outsidePart == null || outsidePart.isEmpty()) {
-                    uncertain++
-                    continue
-                }
-                for (index in outsidePart) mask[index] = Color.WHITE
                 continue
             }
-            // For a validated speech bubble, erase the complete OCR line box.
-            // Glyph-only thresholding can miss pale/outlined lettering and leave
-            // the page looking unchanged even though OCR reported success.
-            val part = bubbleTextBoxMask(box, region)
+            // Solid bubbles can safely use the OCR line rectangle. Transparent bubbles
+            // must use glyph segmentation so artwork visible behind the text is retained.
+            val part = if (region.outline || hasArtwork(pixels, w, h, box)) {
+                segmentGlyphs(pixels, w, h, box, region, allowFlatFallback = false) ?: intArrayOf()
+            } else {
+                bubbleTextBoxMask(box, region)
+            }
             if (part.isEmpty()) {
                 uncertain++
                 continue
             }
-            for (index in part) mask[index] = Color.WHITE
+            val area = box.width() * box.height()
+            val safePart = if (part.size * 2 >= area) {
+                val samples = ArrayList<Int>()
+                for (x in box.left until box.right) {
+                    samples.add(pixels[box.top * w + x])
+                    samples.add(pixels[(box.bottom - 1) * w + x])
+                }
+                val bg = medianColor(samples)
+                val bgLum = (Color.red(bg) + Color.green(bg) + Color.blue(bg)) / 3
+                part.filter { index ->
+                    val x = index % w
+                    val y = index / w
+                    val c = pixels[index]
+                    x in box.left until box.right && y in box.top until box.bottom &&
+                        (Color.red(c) + Color.green(c) + Color.blue(c)) / 3 < bgLum - 45
+                }.toIntArray()
+            } else part
+            if (safePart.isEmpty() || safePart.size * 2 >= area) { uncertain++; continue }
+            for (index in safePart) mask[index] = Color.WHITE
             accepted++
         }
 
         val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         result.setPixels(mask, 0, w, 0, 0, w, h)
         return result to Report(accepted, outside, uncertain, mask.count { it != 0 })
+    }
+
+    /**
+     * On-device port of bot_fixed.py's white_text_fallback branch.
+     * The original Python cleaner accepts this only when the OCR box is mostly
+     * bright/neutral, contains dark strokes, and those strokes have a bright halo.
+     */
+    private fun whiteBackgroundGlyphMask(p: IntArray, w: Int, h: Int, box: Rect): IntArray {
+        val area = box.width().toLong() * box.height()
+        if (area < 16L || area > 250_000L) return intArrayOf()
+        val total = area.toInt()
+        val dark = BooleanArray(total)
+        val bright = BooleanArray(total)
+        var darkCount = 0
+        var brightCount = 0
+        for (y in box.top until box.bottom) {
+            for (x in box.left until box.right) {
+                val c = p[y * w + x]
+                val i = (y - box.top) * box.width() + (x - box.left)
+                val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+                val gray = (0.299f * r + 0.587f * g + 0.114f * b).toInt()
+                val maxC = max(r, max(g, b))
+                val minC = min(r, min(g, b))
+                val saturation = if (maxC == 0) 0 else (maxC - minC) * 255 / maxC
+                if (gray >= 205 && saturation <= 55) { bright[i] = true; brightCount++ }
+                if (gray <= 130) { dark[i] = true; darkCount++ }
+            }
+        }
+        if (brightCount.toFloat() / total < 0.45f || darkCount.toFloat() / total < 0.01f) return intArrayOf()
+
+        // Match the Python 9x9 dilation halo check: a dark pixel cluster must be
+        // surrounded by enough bright pixels, not merely sitting on a textured patch.
+        var haloBright = 0
+        var haloTotal = 0
+        for (y in 0 until box.height()) for (x in 0 until box.width()) {
+            val i = y * box.width() + x
+            if (!dark[i]) continue
+            for (dy in -4..4) for (dx in -4..4) {
+                val xx = x + dx; val yy = y + dy
+                if (xx !in 0 until box.width() || yy !in 0 until box.height()) continue
+                val j = yy * box.width() + xx
+                if (dark[j]) continue
+                haloTotal++
+                if (bright[j]) haloBright++
+            }
+        }
+        if (haloTotal == 0 || haloBright.toFloat() / haloTotal < 0.40f) return intArrayOf()
+
+        // Port of the Python polygon-limited 3x3 stroke dilation, clipped to OCR bounds.
+        val result = ArrayList<Int>(darkCount * 2)
+        val grown = BooleanArray(total)
+        for (y in 0 until box.height()) for (x in 0 until box.width()) {
+            val i = y * box.width() + x
+            if (!dark[i]) continue
+            for (dy in -1..1) for (dx in -1..1) {
+                val xx = x + dx; val yy = y + dy
+                if (xx in 0 until box.width() && yy in 0 until box.height()) grown[yy * box.width() + xx] = true
+            }
+        }
+        for (i in grown.indices) if (grown[i]) {
+            val x = box.left + i % box.width()
+            val y = box.top + i / box.width()
+            result.add(y * w + x)
+        }
+        return result.toIntArray()
+    }
+
+    private fun hasArtwork(p: IntArray, w: Int, h: Int, box: Rect): Boolean {
+        val samples = ArrayList<Int>()
+        val pad = max(4, box.height() / 3)
+        for (y in max(0, box.top - pad) until min(h, box.bottom + pad)) {
+            for (x in max(0, box.left - pad) until min(w, box.right + pad)) {
+                if (x !in box.left until box.right || y !in box.top until box.bottom) samples.add(p[y * w + x])
+            }
+        }
+        if (samples.isEmpty()) return true
+        val bg = medianColor(samples)
+        return samples.count { colorDistance(it, bg) > 24f } > samples.size / 20
     }
 
     private fun findBubbleRegion(p: IntArray, w: Int, h: Int, box: Rect): Region? {
@@ -328,7 +429,7 @@ object TextCleaningPipeline {
                 inside[y * rw + x] = true
             }
         }
-        return Region(x0, y0, rw, rh, imageW, inside)
+        return Region(x0, y0, rw, rh, imageW, inside, outline = edgeMode)
     }
 
     private fun bubbleTextBoxMask(box: Rect, region: Region): IntArray {
@@ -386,7 +487,7 @@ object TextCleaningPipeline {
         for (y in max(0, box.top - pad) until min(imageH, box.bottom + pad)) {
             for (x in max(0, box.left - pad) until min(imageW, box.right + pad)) {
                 if (x < box.left - 2 || x >= box.right + 2 || y < box.top - 2 || y >= box.bottom + 2) {
-                    if (region.inside[(y - region.y) * region.width + (x - region.x)]) {
+                    if (x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height && region.inside[(y - region.y) * region.width + (x - region.x)]) {
                         ring.add(p[y * imageW + x])
                     }
                 }
@@ -464,17 +565,28 @@ object TextCleaningPipeline {
             val x = idx % roiW
             val y = idx / roiW
             for (dy in -1..1) for (dx in -1..1) {
+                if (dx != 0 && dy != 0) continue
                 val xx = x + dx
                 val yy = y + dy
                 if (xx !in 0 until roiW || yy !in 0 until roiH) continue
                 val gx = x0 + xx
                 val gy = y0 + yy
-                if (region.inside[(gy - region.y) * region.width + gx - region.x]) grown[yy * roiW + xx] = true
+                if (gx in box.left until box.right && gy in box.top until box.bottom && region.inside[(gy - region.y) * region.width + gx - region.x]) grown[yy * roiW + xx] = true
             }
         }
+        // Dense masks are unsafe on transparent artwork. Retry with only the
+        // four-neighbour glyph core rather than returning a near-rectangle.
+        val safe = if (grown.count { it }.toFloat() >= boxArea * .45f) {
+            BooleanArray(grown.size) { i ->
+                val x = i % roiW
+                val y = i / roiW
+                grown[i] && x > 0 && x + 1 < roiW && y > 0 && y + 1 < roiH &&
+                    grown[i - 1] && grown[i + 1] && grown[i - roiW] && grown[i + roiW]
+            }
+        } else grown
         val result = ArrayList<Int>()
-        for (i in grown.indices) if (grown[i]) result.add((y0 + i / roiW) * imageW + x0 + i % roiW)
-        return result.toIntArray()
+        for (i in safe.indices) if (safe[i]) result.add((y0 + i / roiW) * imageW + x0 + i % roiW)
+        return if (result.size.toFloat() >= boxArea * .45f) null else result.toIntArray()
     }
 
     private fun addWeak(idx: Int, weak: BooleanArray, seen: BooleanArray, queue: IntArray, tail: Int): Int {
