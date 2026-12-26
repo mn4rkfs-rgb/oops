@@ -775,12 +775,12 @@ def build_mask(rgb, polys, include_sfx):
                     g = gray[y0:y1, x0:x1]
                     hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
                     bright = (g >= 205) & (hsv[:, :, 1] <= 55)
-                    dark = g <= 100
-                    if bright.mean() < 0.60 or dark.mean() < 0.01:
+                    dark = g <= 130
+                    if bright.mean() < 0.45 or dark.mean() < 0.01:
                         continue
                     # Require a substantial white halo around dark pixels.
                     halo = cv2.dilate(dark.astype(np.uint8), _ellipse(9)) > 0
-                    if bright[halo & ~dark].mean() < 0.65:
+                    if bright[halo & ~dark].mean() < 0.40:
                         continue
                     pm = np.zeros(g.shape, np.uint8)
                     local = np.asarray(poly, dtype=np.int32) - np.array([x0,y0])
