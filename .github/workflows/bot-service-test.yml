@@ -50,11 +50,12 @@ jobs:
           bot.detect_text = detect_with_fallback
           im=Image.new('RGB',(640,480),(120,170,200))
           d=ImageDraw.Draw(im)
-          d.ellipse((50,50,590,430),fill='white',outline='black',width=4)
+          d.rounded_rectangle((50,50,590,430),radius=35,fill='white',outline='black',width=4)
           f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',42)
           d.multiline_text((155,180),'HELLO\nWORLD',font=f,fill='black',spacing=8)
           im.save('test_input.png')
           assert bot.init_worker(2,'en') and bot.ping()
+          print('classified:', [(bot._poly_rect(p,640,480),bot.classify_block(np.asarray(im), __import__('cv2').cvtColor(np.asarray(im),__import__('cv2').COLOR_RGB2GRAY),bot._poly_rect(p,640,480))[0]) for p in bot.detect_text(np.asarray(im))])
           stats=bot.process_image('test_input.png','test_output.png',False)
           a=np.asarray(Image.open('test_input.png').convert('RGB'))
           b=np.asarray(Image.open('test_output.png').convert('RGB'))
