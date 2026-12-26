@@ -1,0 +1,52 @@
+name: Original bot cleaner integration test
+on:
+  push:
+    paths:
+      - 'bot-service/**'
+      - '.github/workflows/bot-service-test.yml'
+  workflow_dispatch:
+jobs:
+  real-model-test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: bot-service/requirements-service.txt
+      - name: Install original bot dependencies
+        run: python -m pip install -r bot-service/requirements-service.txt
+      - name: Run original OCR and LaMa on generated speech bubble
+        working-directory: bot-service
+        env:
+          OCR_LANG: en
+          USE_LAMA: '1'
+          LOW_MEMORY: '1'
+          THREADS_PER_WORKER: '2'
+        run: |
+          python - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          import numpy as np
+          import bot_fixed as bot
+          im=Image.new('RGB',(640,480),(120,170,200))
+          d=ImageDraw.Draw(im)
+          d.ellipse((50,50,590,430),fill='white',outline='black',width=4)
+          f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',42)
+          d.multiline_text((155,180),'HELLO\nWORLD',font=f,fill='black',spacing=8)
+          im.save('test_input.png')
+          assert bot.init_worker(2,'en') and bot.ping()
+          stats=bot.process_image('test_input.png','test_output.png',False)
+          a=np.asarray(Image.open('test_input.png').convert('RGB'))
+          b=np.asarray(Image.open('test_output.png').convert('RGB'))
+          assert a.shape==b.shape
+          changed=np.any(a!=b,axis=2)
+          print('stats:',stats,'changed pixels:',int(changed.sum()))
+          assert changed.sum()>0, 'Original cleaner returned an unchanged image'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-bot-cleaner-test
+          path: bot-service/test_*.png
