@@ -72,7 +72,12 @@ object PublicChapterParser {
             options.maxByOrNull { it.second }?.first?.let(::add)
         }
 
-        doc.select("img, picture source, [style], [data-bg], [data-background], [data-background-image], [data-page], [data-image], [data-page-url], [data-image-url]").forEach { el ->
+        doc.select("img, picture source, [style], [data-bg], [data-background], [data-background-image], [data-page], [data-image], [data-page-url], [data-image-url], script").forEach { el ->
+            if (el.tagName() == "script") {
+                val jsonImage = Regex("""(?i)(?:https?:)?//[^\s"'<>]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'<>]*)?|(?:/|\./)[^\s"'<>]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'<>]*)?""")
+                jsonImage.findAll(el.data().ifBlank { el.html() }).forEach { add(it.value) }
+                return@forEach
+            }
             listOf(
                 "data-src", "data-original", "data-original-src", "data-lazy-src", "data-lazy", "data-url",
                 "data-echo", "data-ks-lazyload", "data-cfsrc", "data-image-src", "data-page-src",
@@ -85,13 +90,6 @@ object PublicChapterParser {
             Regex("""url\(["']?([^"')]+)["']?\)""").findAll(el.attr("style")).forEach { match ->
                 match.groupValues.getOrNull(1)?.let(::add)
             }
-        }
-
-        // Public image lists are sometimes embedded in JSON or inline JavaScript.
-        val jsonImage = Regex("""(?i)(?:https?:)?//[^\s"'<>]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'<>]*)?|(?:/|\./)[^\s"'<>]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'<>]*)?""")
-        doc.select("script").forEach { script ->
-            jsonImage.findAll(script.data().ifBlank { script.html() })
-                .forEach { match -> add(match.value.replace("\\\\/", "/")) }
         }
 
         return candidates.mapIndexed { index, url -> Page(url, index) }

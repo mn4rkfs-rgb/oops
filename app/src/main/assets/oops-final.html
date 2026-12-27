@@ -349,13 +349,20 @@ let ci=0,pi=0,si=0,rev=false,target='home',timer=null;
 // Durable workspace storage: metadata and image Blobs live in IndexedDB.
 const DB_NAME='oops-workspace-v1',DB_STORE='workspace';
 function openWorkspaceDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>req.result.createObjectStore(DB_STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-let saveTimer=null,saveBusy=false,saveAgain=false;
-function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(saveWorkspace,450)}
-async function saveWorkspace(){
- if(saveBusy){saveAgain=true;return} saveBusy=true;
- try{
+let saveTimer=null,saveChain=Promise.resolve();
+function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>saveWorkspace().catch(e=>{console.warn('Workspace save failed',e);toast('Could not save workspace')}),450)}
+function saveWorkspace(){
+ const run=async()=>{
   const blobs={},copy=JSON.parse(JSON.stringify(series));
-  const addBlob=async src=>{if(!src)return null;const id='asset-'+Object.keys(blobs).length;try{const response=await fetch(src);if(!response.ok)throw 0;blobs[id]=await response.blob();return id}catch(e){return null}};
+  const addBlob=async src=>{
+   if(!src)return null;
+   const id='asset-'+Object.keys(blobs).length;
+   const response=await fetch(src);
+   if(!response.ok)throw new Error('Could not read an image while saving the workspace');
+   blobs[id]=await response.blob();
+   if(!blobs[id]||!blobs[id].size)throw new Error('An image was empty while saving the workspace');
+   return id;
+  };
   for(let i=0;i<series.length;i++){
    if(series[i].cover){copy[i].coverKey=await addBlob(series[i].cover);delete copy[i].cover}
    for(let j=0;j<series[i].ch.length;j++)for(let k=0;k<series[i].ch[j].pages.length;k++){
@@ -363,9 +370,20 @@ async function saveWorkspace(){
     if(page.src){copy[i].ch[j].pages[k].srcKey=await addBlob(page.src);delete copy[i].ch[j].pages[k].src}
    }
   }
-  const db=await openWorkspaceDb();await new Promise((resolve,reject)=>{const tx=db.transaction(DB_STORE,'readwrite');tx.objectStore(DB_STORE).put({series:copy,blobs},'main');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
- }catch(e){console.warn('Workspace save failed',e);toast('Could not save workspace')}
- finally{saveBusy=false;if(saveAgain){saveAgain=false;scheduleSave()}}
+  const db=await openWorkspaceDb();
+  try{
+   await new Promise((resolve,reject)=>{
+    const tx=db.transaction(DB_STORE,'readwrite');
+    tx.objectStore(DB_STORE).put({series:copy,blobs},'main');
+    tx.oncomplete=resolve;
+    tx.onerror=()=>reject(tx.error||new Error('Workspace database write failed'));
+    tx.onabort=()=>reject(tx.error||new Error('Workspace database transaction aborted'));
+   });
+  }finally{db.close()}
+ };
+ const pending=saveChain.then(run,run);
+ saveChain=pending.catch(()=>{});
+ return pending;
 }
 async function restoreWorkspace(){
  try{
@@ -469,11 +487,13 @@ async function cleanCurrentChapter(){
     if(!result||!result.ok)throw new Error(result?.error||'Cleaning failed');
     const outputBlob=await (await fetch(result.dataUrl)).blob();
     if(!outputBlob.size)throw new Error('Cleaner returned an empty image');
+    if(!Number.isFinite(result.changedPixels)||result.changedPixels<=0)throw new Error('Cleaning failed: no changed pixels were verified');
     const nextUrl=URL.createObjectURL(outputBlob);
     const previous=page.src;
     page.src=nextUrl;
     if(previous.startsWith('blob:'))URL.revokeObjectURL(previous);
     page.st='Cleaned';
+    page.cleanError='';
     page.cleanReport={detectedTextLines:result.detectedTextLines||0,bubbleBlocks:result.bubbleBlocks||0,preservedOutsideBlocks:result.preservedOutsideBlocks||0,uncertainBlocks:result.uncertainBlocks||0,maskedPixels:result.maskedPixels||0,changedPixels:result.changedPixels||0};
     lines+=page.cleanReport.detectedTextLines;masked+=page.cleanReport.maskedPixels;changed+=page.cleanReport.changedPixels;
     cleaned++;
@@ -488,7 +508,7 @@ async function cleanCurrentChapter(){
  }finally{
   if(button){button.disabled=false;button.innerHTML=ico('clean',30)+'Auto Clean'}
  }
- if(cleaned)toast('Cleaned '+cleaned+'/'+pages.length+' pages · '+lines+' text lines'+(skipped?' · skipped '+skipped:''));
+ if(cleaned)toast('Cleaned '+cleaned+'/'+pages.length+' pages · '+changed+' changed pixels'+(skipped?' · '+firstError:''));
  else toast(firstError||'No pages could be cleaned');
 }
 $('#tb').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
@@ -552,6 +572,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
  <label class="btn o" style="cursor:pointer">Upload a folder<input type="file" id="fd" webkitdirectory multiple hidden></label>
  <label>Manhwa URL<input id="u" placeholder="https://" dir="ltr"></label>
  <div class="r2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label>From chapter<input id="a" type="number" value="56"></label><label>To chapter<input id="b" type="number" value="107"></label></div>
+ <button class="btn o" id="directGo">Extract this chapter URL</button>
  <button class="btn o" id="go">Fetch range</button>`);
  $('#fi').onchange=e=>ingest([...e.target.files]);$('#fd').onchange=e=>ingest([...e.target.files]);
  $('#go').onclick=()=>{
@@ -561,17 +582,42 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<from||to-from>80)return toast('Choose a valid range (maximum 81 chapters)');
   if(!window.OopsNative||!OopsNative.fetchRange)return toast('Native extractor is unavailable. Update the app build.');
   const id='fetch-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-  const extractionTimeout=setTimeout(()=>{
-    delete window.__oopsPending[id];
-    $('#go').disabled=false;$('#go').textContent='Fetch range';
-    toast('Extraction stopped after the 3-minute limit');
-  },175000);
+  if(window.__extractPoll){toast('An extraction is already running');return}
+  const progress=document.createElement('div');
+  progress.style.cssText='position:fixed;top:12px;right:12px;z-index:99999;background:white;color:#222;border:1px solid #ddd;border-radius:18px;padding:12px;box-shadow:0 4px 18px #0002;display:flex;align-items:center;gap:10px';
+  progress.innerHTML='<div style="width:48px;height:48px;border:4px solid #ddd;border-top-color:#5865d8;border-radius:50%;display:grid;place-items:center"><b id="extractPct" style="font-size:12px">0%</b></div><span id="extractMsg">Starting…</span>';
+  document.body.appendChild(progress);
+  let polling=false,started=Date.now();
+  window.__extractPoll=setInterval(async()=>{
+    if(polling)return;
+    polling=true;
+    try{
+      const s=JSON.parse(OopsNative.extractionStatus());
+      if(s.id!==id){if(Date.now()-started>15000)throw Error('Extractor did not start');return}
+      progress.querySelector('#extractPct').textContent=s.percent+'%';
+      progress.querySelector('#extractMsg').textContent=s.message;
+      if(s.state==='error')throw Error(s.message);
+      if(s.state==='done'){
+        clearInterval(window.__extractPoll);window.__extractPoll=null;
+        let raw='';
+        for(let off=0;off<s.length;off+=32768)raw+=OopsNative.extractionChunk(id,off);
+        if(raw.length!==s.length)throw Error('Could not read the complete extraction result');
+        const result=JSON.parse(raw);
+        progress.querySelector('#extractMsg').textContent='Opening pages…';
+        await window.__oopsPending[id](result);
+        progress.remove();
+      }
+    }catch(e){
+      clearInterval(window.__extractPoll);window.__extractPoll=null;progress.remove();
+      $('#go').disabled=false;$('#go').textContent='Fetch range';toast(e.message||'Extraction failed');
+    }finally{polling=false}
+  },500);
   window.__oopsPending[id]=async result=>{
-    clearTimeout(extractionTimeout);
     $('#go').disabled=false;$('#go').textContent='Fetch range';
     if(!result.ok){toast(result.error||'Could not extract this site');return}
+    const groups=[];
+    let committedTo=null,createdFolder=null;
     try{
-      const groups=[];
       let rejected=Number(result.rejectedImages)||0;
       for(const item of result.chapters||[]){
         const pages=[];
@@ -588,22 +634,49 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
             }catch(imageError){URL.revokeObjectURL(src);throw imageError}
           }catch(imageError){rejected++;console.warn('Skipped unreadable extracted page',imageError)}
         }
+        if(pages.length!==Number(item.pageCount))throw new Error('Incomplete chapter '+(item.name||'')+': could not open every extracted page. Retry.');
         if(pages.length)groups.push({name:item.name||('Chapter '+(groups.length+1)),pages});
       }
       if(!groups.length){toast('No free chapter pages were found');return}
+      // Commit the import to the workspace model before reporting success.
       if(target==='folder'){
-        // A URL range contains chapter groups, so preserve each chapter as a
-        // separate chapter in the current series instead of flattening pages
-        // into the currently open chapter.
-        ch.push(...groups);chap();go('chap');
+        const activeSeries=series[sx];
+        if(!activeSeries || !Array.isArray(activeSeries.ch)) throw new Error('The destination folder no longer exists. Reopen it and retry.');
+        committedTo=activeSeries;
+        activeSeries.ch.push(...groups);
+        ch=activeSeries.ch;
+        chap();
+        go('chap');
       }else{
-        const folderName=u.split('/').filter(Boolean).slice(-1)[0]||'Imported manhwa';
-        series.push({name:folderName,ch:groups});home();
+        const folderName=(u.split('/').filter(Boolean).slice(-1)[0]||'Imported manhwa').replace(/[-_]+/g,' ');
+        const created={name:folderName,ch:groups};
+        createdFolder=created;
+        series.push(created);
+        sx=series.length-1;
+        ch=created.ch;
+        home();
       }
-      shut();scheduleSave();
+      shut();
+      // Wait for IndexedDB to finish writing chapter metadata and every image blob.
+      await saveWorkspace();
+      if(target==='folder') chap(); else home();
       const pageCount=groups.reduce((sum,g)=>sum+g.pages.length,0);
-      toast('Imported '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
-    }catch(err){console.error(err);toast('Could not save extracted pages')}
+      if(!series[sx] || !Array.isArray(series[sx].ch)) throw new Error('Import was not committed to the chapter library.');
+      toast('Saved '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
+    }catch(err){
+      console.error(err);
+      // Roll back the in-memory import if durable storage failed; never leave dead blob URLs in the library.
+      if(createdFolder){
+        const index=series.indexOf(createdFolder);
+        if(index>=0)series.splice(index,1);
+        sx=Math.max(0,Math.min(sx,series.length-1));ch=series[sx]?.ch||[];home();
+      }else if(committedTo){
+        for(const group of groups){const index=committedTo.ch.indexOf(group);if(index>=0)committedTo.ch.splice(index,1)}
+        ch=series[sx]?.ch||[];chap();
+      }
+      for(const group of groups)for(const page of group.pages)URL.revokeObjectURL(page.src);
+      toast(err.message||'Could not save extracted pages');
+    }
   };
   $('#go').disabled=true;$('#go').textContent='Fetching…';
   try{OopsNative.fetchRange(u,from,to,id)}catch(err){$('#go').disabled=false;$('#go').textContent='Fetch range';toast('Extractor error')}
@@ -645,10 +718,11 @@ $('#cfg').onclick=()=>{sheet(`<h2>Settings</h2>
 
 /* editor */
 function P(){return ch[ci].pages[pi]}
+let editRenderToken=0;
 function edit(){
-  const p=P(),pg=$('#pg');$('#ename').textContent=p.n;
+  const p=P(),pg=$('#pg'),token=++editRenderToken;$('#ename').textContent=p.n;
   const hgt=p.src?Math.min(Math.round(300*p.h/p.w),6000):420;pg.style.height=hgt+'px';
-  const ec=$('#ec');ec.width=600;ec.height=hgt*2;if(p.er){const g=new Image();g.onload=()=>ec.getContext('2d').drawImage(g,0,0);g.src=p.er}
+  const ec=$('#ec');ec.width=p.src?p.w:600;ec.height=p.src?p.h:hgt*2;if(p.er){const g=new Image();g.onload=()=>{if(token===editRenderToken&&P()===p)ec.getContext('2d').drawImage(g,0,0)};g.src=p.er}
   if(!window._k){hist.length=0;hi=-1;snap()}cmp=false;$('#cmp').classList.remove('act');setTool('');
   ['bf','af'].forEach(id=>{const l=$('#'+id);l.className='ly'+(p.src?' im':'');l.style.backgroundImage=p.src?`url(${p.src})`:''});
   $('#fo').innerHTML=fonts.map((f,i)=>`<option value="${i}">${f[0]}</option>`).join('');
@@ -685,7 +759,7 @@ let locked=false,cmp=false,hist=[],hi=-1;
 $('#ebtn').innerHTML=[['un','undo','Undo'],['re','redo','Redo'],['lk','unlock','Lock text'],['cmp','cmpi','Before and after'],['gd','grid','Grid']].map(([id,i,n])=>`<button id='${id}' aria-label='${n}'>${ico(i,26)}</button>`).join('');
 function snap(){const p=P();hist.length=hi+1;hist.push(JSON.stringify({o:p.o,er:p.er||null}));if(hist.length>30)hist.shift();hi=hist.length-1;ub()}
 function ub(){$('#un').disabled=hi<1;$('#re').disabled=hi>=hist.length-1}
-function restore(){const s=JSON.parse(hist[hi]),p=P();p.o=s.o;p.er=s.er;window._k=1;edit();window._k=0}
+function restore(){const s=JSON.parse(hist[hi]),p=P();p.o=s.o;p.er=s.er;window._k=1;edit();window._k=0;ub()}
 function chk(){if(!$('#edit.on'))return;const p=P();if(JSON.stringify({o:p.o,er:p.er||null})!==hist[hi])snap()}
 ['pointerup','click','change'].forEach(ev=>addEventListener(ev,()=>setTimeout(chk,0)));
 $('#un').onclick=()=>{if(hi>0){hi--;restore()}};
@@ -716,10 +790,11 @@ if(k==='edit'||k==='eraser'){setTool(tool===k?'':k);return}
 setTool('');
 if(k==='img')addImg();else if(k==='crop')cropSheet();else if(k==='split')splitSheet();else mergeNext()};
 const ecv=$('#ec');let lp=null,dn=false;
-function stroke(e){const r=ecv.getBoundingClientRect(),k=ecv.width/r.width,x=ecv.getContext('2d'),px=(e.clientX-r.left)*k,py=(e.clientY-r.top)*k;x.strokeStyle='#fff';x.lineWidth=44;x.lineCap='round';x.beginPath();x.moveTo(lp?lp[0]:px,lp?lp[1]:py);x.lineTo(px+.01,py);x.stroke();lp=[px,py]}
+function stroke(e){const r=ecv.getBoundingClientRect(),kx=ecv.width/r.width,ky=ecv.height/r.height,x=ecv.getContext('2d'),px=(e.clientX-r.left)*kx,py=(e.clientY-r.top)*ky;x.strokeStyle='#fff';x.lineWidth=44*ecv.width/r.width;x.lineCap='round';x.beginPath();x.moveTo(lp?lp[0]:px,lp?lp[1]:py);x.lineTo(px+.01,py);x.stroke();lp=[px,py]}
 ecv.addEventListener('pointerdown',e=>{dn=true;lp=null;ecv.setPointerCapture(e.pointerId);stroke(e)});
 ecv.addEventListener('pointermove',e=>{if(dn)stroke(e)});
-ecv.addEventListener('pointerup',()=>{if(dn){dn=false;lp=null;P().er=ecv.toDataURL()}});
+function finishStroke(){if(dn){dn=false;lp=null;P().er=ecv.toDataURL('image/png');chk()}}
+['pointerup','pointercancel','lostpointercapture'].forEach(ev=>ecv.addEventListener(ev,finishStroke));
 function addImg(){const f=document.createElement('input');f.type='file';f.accept='image/*';f.multiple=true;f.onchange=()=>{const a=[...f.files].map(x=>pageFrom(x,x.name));if(a.length){ch[ci].pages.splice(pi+1,0,...a);toast('Added '+a.length+' page'+(a.length>1?'s':''))}};f.click()}
 async function mergeNext(){const c=ch[ci],a=c.pages[pi],b=c.pages[pi+1];if(!b)return toast('This is the last page');if(!a.src||!b.src)return toast('Merge works on uploaded images');
 try{const bl=await mergeImgs([a,b]);c.pages.splice(pi,2,pageFrom(bl,a.n));toast('Merged with the next page')}catch(e){toast('Too tall to merge')}}
@@ -732,7 +807,8 @@ function splitSheet(){const p=P();if(!p.src)return toast('Split works on uploade
 sheet(`<h2>Split</h2><label>Split at <b id='sa'>50</b>% of the height<input type='range' id='sp' min='5' max='95' value='50'></label><button class='btn' id='sok'>Split</button>`);
 $('#sp').oninput=e=>$('#sa').textContent=e.target.value;
 $('#sok').onclick=async()=>{const s=+$('#sp').value/100,A=await slice(p,0,s),B=await slice(p,s,1),n=p.n.replace(/\.\w+$/,'');ch[ci].pages.splice(pi,1,pageFrom(A,n+'_a.jpg'),pageFrom(B,n+'_b.jpg'));shut();toast('Split into 2 pages')}}
-restoreWorkspace().then(()=>{if(!series.length){sx=0;ch=[];home()}});
+restoreWorkspace().then(()=>{if(!series.length){sx=0;ch=[];home()}window.__oopsDirectSync?.()});
 </script>
+<script src="direct-integration.js"></script>
 </body>
 </html>
