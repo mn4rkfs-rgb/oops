@@ -22,7 +22,7 @@ stable=(before===after&&seen.size===last&&!pending)?stable+1:0;last=seen.size;
 if(stable>=5)break;
 }
 if(stable<5)throw Error('Reader did not reach a stable end; retry');
-const images=[...seen.values()].sort((a,b)=>a.y-b.y||a.order-b.order).map(x=>x.url);
+const images=[...seen.values()].map(x=>x.url);
 SirmaDirect.onResult(JSON.stringify({title:document.title,images}));
 }catch(e){SirmaDirect.onResult(JSON.stringify({error:String(e.message||e)}))}
 })();
