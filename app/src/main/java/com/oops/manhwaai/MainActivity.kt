@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             addJavascriptInterface(oopsBridge, "OopsNative")
+            addJavascriptInterface(DirectChapterBridge(applicationContext), "SirmaNative")
             loadUrl("file:///android_asset/oops-final.html")
         }
         val root = FrameLayout(this)

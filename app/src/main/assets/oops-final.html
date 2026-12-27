@@ -572,6 +572,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
  <label class="btn o" style="cursor:pointer">Upload a folder<input type="file" id="fd" webkitdirectory multiple hidden></label>
  <label>Manhwa URL<input id="u" placeholder="https://" dir="ltr"></label>
  <div class="r2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label>From chapter<input id="a" type="number" value="56"></label><label>To chapter<input id="b" type="number" value="107"></label></div>
+ <button class="btn o" id="directGo">Extract this chapter URL</button>
  <button class="btn o" id="go">Fetch range</button>`);
  $('#fi').onchange=e=>ingest([...e.target.files]);$('#fd').onchange=e=>ingest([...e.target.files]);
  $('#go').onclick=()=>{
@@ -806,7 +807,8 @@ function splitSheet(){const p=P();if(!p.src)return toast('Split works on uploade
 sheet(`<h2>Split</h2><label>Split at <b id='sa'>50</b>% of the height<input type='range' id='sp' min='5' max='95' value='50'></label><button class='btn' id='sok'>Split</button>`);
 $('#sp').oninput=e=>$('#sa').textContent=e.target.value;
 $('#sok').onclick=async()=>{const s=+$('#sp').value/100,A=await slice(p,0,s),B=await slice(p,s,1),n=p.n.replace(/\.\w+$/,'');ch[ci].pages.splice(pi,1,pageFrom(A,n+'_a.jpg'),pageFrom(B,n+'_b.jpg'));shut();toast('Split into 2 pages')}}
-restoreWorkspace().then(()=>{if(!series.length){sx=0;ch=[];home()}});
+restoreWorkspace().then(()=>{if(!series.length){sx=0;ch=[];home()}window.__oopsDirectSync?.()});
 </script>
+<script src="direct-integration.js"></script>
 </body>
 </html>
