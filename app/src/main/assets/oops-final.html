@@ -563,13 +563,37 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<from||to-from>80)return toast('Choose a valid range (maximum 81 chapters)');
   if(!window.OopsNative||!OopsNative.fetchRange)return toast('Native extractor is unavailable. Update the app build.');
   const id='fetch-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-  const extractionTimeout=setTimeout(()=>{
-    delete window.__oopsPending[id];
-    $('#go').disabled=false;$('#go').textContent='Fetch range';
-    toast('Extraction timed out. Retry with a smaller chapter range.');
-  },Math.min(1800000,240000*(to-from+1)));
+  if(window.__extractPoll){toast('An extraction is already running');return}
+  const progress=document.createElement('div');
+  progress.style.cssText='position:fixed;top:12px;right:12px;z-index:99999;background:white;color:#222;border:1px solid #ddd;border-radius:18px;padding:12px;box-shadow:0 4px 18px #0002;display:flex;align-items:center;gap:10px';
+  progress.innerHTML='<div style="width:48px;height:48px;border:4px solid #ddd;border-top-color:#5865d8;border-radius:50%;display:grid;place-items:center"><b id="extractPct" style="font-size:12px">0%</b></div><span id="extractMsg">Starting…</span>';
+  document.body.appendChild(progress);
+  let polling=false,started=Date.now();
+  window.__extractPoll=setInterval(async()=>{
+    if(polling)return;
+    polling=true;
+    try{
+      const s=JSON.parse(OopsNative.extractionStatus());
+      if(s.id!==id){if(Date.now()-started>15000)throw Error('Extractor did not start');return}
+      progress.querySelector('#extractPct').textContent=s.percent+'%';
+      progress.querySelector('#extractMsg').textContent=s.message;
+      if(s.state==='error')throw Error(s.message);
+      if(s.state==='done'){
+        clearInterval(window.__extractPoll);window.__extractPoll=null;
+        let raw='';
+        for(let off=0;off<s.length;off+=32768)raw+=OopsNative.extractionChunk(id,off);
+        if(raw.length!==s.length)throw Error('Could not read the complete extraction result');
+        const result=JSON.parse(raw);
+        progress.querySelector('#extractMsg').textContent='Opening pages…';
+        await window.__oopsPending[id](result);
+        progress.remove();
+      }
+    }catch(e){
+      clearInterval(window.__extractPoll);window.__extractPoll=null;progress.remove();
+      $('#go').disabled=false;$('#go').textContent='Fetch range';toast(e.message||'Extraction failed');
+    }finally{polling=false}
+  },500);
   window.__oopsPending[id]=async result=>{
-    clearTimeout(extractionTimeout);
     $('#go').disabled=false;$('#go').textContent='Fetch range';
     if(!result.ok){toast(result.error||'Could not extract this site');return}
     const groups=[];

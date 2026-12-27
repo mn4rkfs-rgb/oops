@@ -34,7 +34,9 @@ import org.json.JSONTokener
 class OopsBridge(
     private val context: Context,
     private val webView: WebView,
-    private val readerWebView: WebView
+    private val readerWebView: WebView,
+    private val extractionProgress: ((Int, String) -> Unit)? = null,
+    private val extractionResult: ((JSONObject) -> Unit)? = null
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var readerLoadLatch: CountDownLatch? = null
@@ -516,7 +518,16 @@ class OopsBridge(
 
     @JavascriptInterface
     fun fetchRange(indexUrl: String, from: Int, to: Int, callbackId: String) {
+        if (extractionResult == null) {
+            val intent = android.content.Intent(context, ExtractionService::class.java).apply {
+                putExtra("url", indexUrl); putExtra("from", from); putExtra("to", to); putExtra("id", callbackId)
+            }
+            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            return
+        }
         worker.execute {
+            fun progress(value: Int, message: String) { extractionProgress?.invoke(value.coerceIn(0, 99), message) }
+            progress(1, "Reading chapter list")
             try {
                 require(from >= 0 && to >= from && to - from <= 80) { "Invalid chapter range (maximum 81 chapters)" }
                 val indexHtml = runCatching { fetchHtml(indexUrl) }.getOrDefault("")
@@ -546,20 +557,25 @@ class OopsBridge(
                     "No public chapter links were found in the requested range. For a direct chapter URL, choose its chapter number."
                 }
 
+                progress(5, "Found ${selectedChapters.size} chapters")
                 val output = JSONArray()
                 var totalBytes = 0L
                 var rejectedImages = 0
                 var emptyChapters = 0
-                selectedChapters.forEach { chapter ->
+                selectedChapters.forEachIndexed { chapterIndex, chapter ->
+                    fun chapterProgress(fraction: Double, message: String) {
+                        progress(5 + ((chapterIndex + fraction) / selectedChapters.size * 90).toInt(), message)
+                    }
+                    chapterProgress(0.0, "Reading ${chapter.title}")
                     val rawChapter = runCatching { fetchHtml(chapter.url) }.getOrDefault("")
                     if (rawChapter.isNotBlank() && PublicChapterParser.looksRestricted(rawChapter)) {
                         rejectedImages++
-                        return@forEach
+                        return@forEachIndexed
                     }
                     val rendered = snapshotReaderPage(chapter.url)
                     if (PublicChapterParser.looksRestricted(rendered.bodyText)) {
                         rejectedImages++
-                        return@forEach
+                        return@forEachIndexed
                     }
 
                     val staticPages = if (rawChapter.isNotBlank()) {
@@ -597,6 +613,7 @@ class OopsBridge(
                             if (remaining <= 0L) break
                             val future = completion.poll(remaining, TimeUnit.NANOSECONDS) ?: break
                             finished++
+                            chapterProgress(finished.toDouble() / candidateUrls.size, "Downloading ${chapter.title}: $finished/${candidateUrls.size}")
                             val result = runCatching { future.get() }.getOrNull()
                             if (result?.image == null) rejectedImages++
                             else downloaded[result.index] = result.image
@@ -634,6 +651,7 @@ class OopsBridge(
                 require(output.length() > 0) {
                     "No readable chapter pages were found. The site may require access that this app does not provide."
                 }
+                progress(96, "Preparing extracted pages")
                 deliver(callbackId, JSONObject().apply {
                     put("ok", true)
                     put("chapters", output)
@@ -715,6 +733,12 @@ class OopsBridge(
     }
 
     @JavascriptInterface
+    fun extractionStatus(): String = ExtractionService.status()
+
+    @JavascriptInterface
+    fun extractionChunk(id: String, offset: Int): String = ExtractionService.chunk(context, id, offset)
+
+    @JavascriptInterface
     fun shutdown() { worker.shutdown() }
 
     private fun decode(dataUrl: String): Bitmap {
@@ -730,6 +754,7 @@ class OopsBridge(
     }
 
     private fun deliver(callbackId: String, payload: JSONObject) {
+        extractionResult?.let { it(payload); return }
         val safeId = JSONObject.quote(callbackId)
         webView.post {
             webView.evaluateJavascript(
