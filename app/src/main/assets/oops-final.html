@@ -618,18 +618,29 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
         if(pages.length)groups.push({name:item.name||('Chapter '+(groups.length+1)),pages});
       }
       if(!groups.length){toast('No free chapter pages were found');return}
+      // Commit the import to the workspace model before reporting success.
       if(target==='folder'){
-        // A URL range contains chapter groups, so preserve each chapter as a
-        // separate chapter in the current series instead of flattening pages
-        // into the currently open chapter.
-        ch.push(...groups);chap();go('chap');
+        const activeSeries=series[sx];
+        if(!activeSeries || !Array.isArray(activeSeries.ch)) throw new Error('The destination folder no longer exists. Reopen it and retry.');
+        activeSeries.ch.push(...groups);
+        ch=activeSeries.ch;
+        chap();
+        go('chap');
       }else{
-        const folderName=u.split('/').filter(Boolean).slice(-1)[0]||'Imported manhwa';
-        series.push({name:folderName,ch:groups});home();
+        const folderName=(u.split('/').filter(Boolean).slice(-1)[0]||'Imported manhwa').replace(/[-_]+/g,' ');
+        const created={name:folderName,ch:groups};
+        series.push(created);
+        sx=series.length-1;
+        ch=created.ch;
+        home();
       }
-      shut();scheduleSave();
+      shut();
+      // Wait for IndexedDB to finish writing chapter metadata and every image blob.
+      await saveWorkspace();
+      if(target==='folder') chap(); else home();
       const pageCount=groups.reduce((sum,g)=>sum+g.pages.length,0);
-      toast('Imported '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
+      if(!series[sx] || !Array.isArray(series[sx].ch)) throw new Error('Import was not committed to the chapter library.');
+      toast('Saved '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
     }catch(err){console.error(err);for(const group of groups)for(const page of group.pages)URL.revokeObjectURL(page.src);toast(err.message||'Could not save extracted pages')}
   };
   $('#go').disabled=true;$('#go').textContent='Fetching…';
