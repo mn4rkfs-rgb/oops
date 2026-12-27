@@ -3,7 +3,7 @@ if(!window.SirmaNative)return;
 let active='',last='',importing=false,initial=true;
 const panel=document.createElement('div');panel.style.cssText='position:fixed;right:12px;top:12px;z-index:99999;background:white;color:#222;border:1px solid #ddd;border-radius:16px;padding:12px;display:none;align-items:center;gap:8px';
 panel.innerHTML='<div id="directRing" style="width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#5865d8 0deg,#ddd 0)"><b id="directPct" style="background:white;border-radius:50%;width:38px;height:38px;display:grid;place-items:center">…</b></div><span id="directMsg"></span><button id="directCancel">Cancel</button>';document.body.appendChild(panel);
-function start(){const u=document.querySelector('#u')?.value.trim();if(!/^https?:\/\//i.test(u||''))return toast('Enter a direct chapter URL');active=u;last='';try{SirmaNative.start(u);toast('Extraction started')}catch(e){toast('Could not start extraction')}}
+function start(){const u=document.querySelector('#u')?.value.trim();if(!/^https?:\/\//i.test(u||''))return toast('Enter a direct chapter URL');let parsed;try{parsed=new URL(u)}catch(e){return toast('Invalid URL')}if(/^\/title\//.test(parsed.pathname))return toast('This is a series page, not a chapter. Open a chapter and paste its URL.');active=u;last='';try{SirmaNative.start(u);toast('Extraction started')}catch(e){toast('Could not start extraction')}}
 document.addEventListener('click',e=>{if(e.target.id==='directGo')start()});
 document.getElementById('directCancel').onclick=()=>{if(confirm('Cancel extraction?'))SirmaNative.cancel()};
 async function importOne(c){
