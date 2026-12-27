@@ -615,6 +615,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
     $('#go').disabled=false;$('#go').textContent='Fetch range';
     if(!result.ok){toast(result.error||'Could not extract this site');return}
     const groups=[];
+    let committedTo=null,createdFolder=null;
     try{
       let rejected=Number(result.rejectedImages)||0;
       for(const item of result.chapters||[]){
@@ -640,6 +641,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
       if(target==='folder'){
         const activeSeries=series[sx];
         if(!activeSeries || !Array.isArray(activeSeries.ch)) throw new Error('The destination folder no longer exists. Reopen it and retry.');
+        committedTo=activeSeries;
         activeSeries.ch.push(...groups);
         ch=activeSeries.ch;
         chap();
@@ -647,6 +649,7 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
       }else{
         const folderName=(u.split('/').filter(Boolean).slice(-1)[0]||'Imported manhwa').replace(/[-_]+/g,' ');
         const created={name:folderName,ch:groups};
+        createdFolder=created;
         series.push(created);
         sx=series.length-1;
         ch=created.ch;
@@ -659,7 +662,20 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
       const pageCount=groups.reduce((sum,g)=>sum+g.pages.length,0);
       if(!series[sx] || !Array.isArray(series[sx].ch)) throw new Error('Import was not committed to the chapter library.');
       toast('Saved '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
-    }catch(err){console.error(err);for(const group of groups)for(const page of group.pages)URL.revokeObjectURL(page.src);toast(err.message||'Could not save extracted pages')}
+    }catch(err){
+      console.error(err);
+      // Roll back the in-memory import if durable storage failed; never leave dead blob URLs in the library.
+      if(createdFolder){
+        const index=series.indexOf(createdFolder);
+        if(index>=0)series.splice(index,1);
+        sx=Math.max(0,Math.min(sx,series.length-1));ch=series[sx]?.ch||[];home();
+      }else if(committedTo){
+        for(const group of groups){const index=committedTo.ch.indexOf(group);if(index>=0)committedTo.ch.splice(index,1)}
+        ch=series[sx]?.ch||[];chap();
+      }
+      for(const group of groups)for(const page of group.pages)URL.revokeObjectURL(page.src);
+      toast(err.message||'Could not save extracted pages');
+    }
   };
   $('#go').disabled=true;$('#go').textContent='Fetching…';
   try{OopsNative.fetchRange(u,from,to,id)}catch(err){$('#go').disabled=false;$('#go').textContent='Fetch range';toast('Extractor error')}
