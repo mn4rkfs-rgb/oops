@@ -26,7 +26,7 @@ class DirectChapterService : Service() {
             val out=JSONArray()
             library(c).listFiles()?.sortedBy { it.name }?.forEach { dir ->
                 val manifest=File(dir,"chapter.json")
-                if(dir.isDirectory && manifest.isFile) runCatching { out.put(JSONObject(manifest.readText()).put("id",dir.name)) }
+                if(dir.isDirectory && !dir.name.endsWith(".tmp") && manifest.isFile) runCatching { out.put(JSONObject(manifest.readText()).put("id",dir.name)) }
             }
             return out
         }
@@ -57,7 +57,7 @@ class DirectChapterService : Service() {
     private fun note(pct:Int,msg:String):Notification {
         val cancel=PendingIntent.getService(this,0,Intent(this,DirectChapterService::class.java).setAction("cancel"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("oops! · Extracting chapter").setContentText(msg).setProgress(100,pct.coerceAtLeast(0),pct<0).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).addAction(Notification.Action.Builder(null,"Cancel",cancel).build()).build()
+        return Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("oops! · Extracting chapter").setContentText(msg).setProgress(100,pct.coerceAtLeast(0),pct<0).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Cancel",cancel).build()).build()
     }
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun load(token:Int){
@@ -112,7 +112,15 @@ class DirectChapterService : Service() {
             }catch(e:Exception){main.post { finish(if(cancelled||e is InterruptedException)"cancelled" else "failed",e.message) }}
         }
     }
-    private fun valid(f:File):Boolean{val o=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(f.path,o);return f.length()>0&&o.outWidth>=80&&o.outHeight>=80}
+    private fun valid(f:File):Boolean{
+        if(f.length()<=0)return false
+        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        BitmapFactory.decodeFile(f.path,bounds)
+        if(bounds.outWidth<80||bounds.outHeight<80)return false
+        val sample=BitmapFactory.Options().apply{inSampleSize=16}
+        val bitmap=BitmapFactory.decodeFile(f.path,sample)?:return false
+        bitmap.recycle();return true
+    }
     private fun download(u:String,dir:File,base:String,agent:String,cookies:String?):File{
         var last:Exception?=null
         repeat(3){
