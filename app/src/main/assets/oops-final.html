@@ -349,13 +349,20 @@ let ci=0,pi=0,si=0,rev=false,target='home',timer=null;
 // Durable workspace storage: metadata and image Blobs live in IndexedDB.
 const DB_NAME='oops-workspace-v1',DB_STORE='workspace';
 function openWorkspaceDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>req.result.createObjectStore(DB_STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-let saveTimer=null,saveBusy=false,saveAgain=false;
-function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(saveWorkspace,450)}
-async function saveWorkspace(){
- if(saveBusy){saveAgain=true;return} saveBusy=true;
- try{
+let saveTimer=null,saveChain=Promise.resolve();
+function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>saveWorkspace().catch(e=>{console.warn('Workspace save failed',e);toast('Could not save workspace')}),450)}
+function saveWorkspace(){
+ const run=async()=>{
   const blobs={},copy=JSON.parse(JSON.stringify(series));
-  const addBlob=async src=>{if(!src)return null;const id='asset-'+Object.keys(blobs).length;try{const response=await fetch(src);if(!response.ok)throw 0;blobs[id]=await response.blob();return id}catch(e){return null}};
+  const addBlob=async src=>{
+   if(!src)return null;
+   const id='asset-'+Object.keys(blobs).length;
+   const response=await fetch(src);
+   if(!response.ok)throw new Error('Could not read an image while saving the workspace');
+   blobs[id]=await response.blob();
+   if(!blobs[id]||!blobs[id].size)throw new Error('An image was empty while saving the workspace');
+   return id;
+  };
   for(let i=0;i<series.length;i++){
    if(series[i].cover){copy[i].coverKey=await addBlob(series[i].cover);delete copy[i].cover}
    for(let j=0;j<series[i].ch.length;j++)for(let k=0;k<series[i].ch[j].pages.length;k++){
@@ -363,9 +370,20 @@ async function saveWorkspace(){
     if(page.src){copy[i].ch[j].pages[k].srcKey=await addBlob(page.src);delete copy[i].ch[j].pages[k].src}
    }
   }
-  const db=await openWorkspaceDb();await new Promise((resolve,reject)=>{const tx=db.transaction(DB_STORE,'readwrite');tx.objectStore(DB_STORE).put({series:copy,blobs},'main');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
- }catch(e){console.warn('Workspace save failed',e);toast('Could not save workspace')}
- finally{saveBusy=false;if(saveAgain){saveAgain=false;scheduleSave()}}
+  const db=await openWorkspaceDb();
+  try{
+   await new Promise((resolve,reject)=>{
+    const tx=db.transaction(DB_STORE,'readwrite');
+    tx.objectStore(DB_STORE).put({series:copy,blobs},'main');
+    tx.oncomplete=resolve;
+    tx.onerror=()=>reject(tx.error||new Error('Workspace database write failed'));
+    tx.onabort=()=>reject(tx.error||new Error('Workspace database transaction aborted'));
+   });
+  }finally{db.close()}
+ };
+ const pending=saveChain.then(run,run);
+ saveChain=pending.catch(()=>{});
+ return pending;
 }
 async function restoreWorkspace(){
  try{
