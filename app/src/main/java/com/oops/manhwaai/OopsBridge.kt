@@ -72,7 +72,25 @@ class OopsBridge(
             readerWebView.stopLoading()
             readerWebView.loadUrl(address)
         }
-        check(loaded.await(45, TimeUnit.SECONDS)) { "Reader page did not finish loading in time" }
+        val finished = loaded.await(45, TimeUnit.SECONDS)
+        if (!finished) {
+            // Some readers keep loading resources after the usable DOM appears.
+            val ready = runCatching {
+                JSONObject(evaluateReader(
+                    """(function(){
+                        const t=(document.body&&document.body.innerText||'').toLowerCase();
+                        const blocked=/checking your browser|verify you are human|just a moment|attention required|enable javascript and cookies/.test(t);
+                        const imgs=Array.from(document.querySelectorAll('img,[data-src],[data-original-src],[data-full-src]'));
+                        const valid=imgs.some(i=>['currentSrc','src','data-src','data-original-src','data-full-src'].some(k=>{
+                            const v=i[k]||i.getAttribute(k)||'';
+                            return /^https?:/i.test(v);
+                        }));
+                        return JSON.stringify({ready:!blocked&&document.readyState!=='loading'&&valid});
+                    })()"""
+                )).optBoolean("ready")
+            }.getOrDefault(false)
+            check(ready) { "Reader page did not finish loading in time; no usable reader DOM was found" }
+        }
 
         val imageUrls = LinkedHashSet<String>()
         val anchors = LinkedHashMap<String, String>()
