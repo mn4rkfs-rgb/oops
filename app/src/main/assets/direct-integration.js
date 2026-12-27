@@ -7,7 +7,7 @@ function start(){const u=document.querySelector('#u')?.value.trim();if(!/^https?
 document.addEventListener('click',e=>{if(e.target.id==='directGo')start()});
 document.getElementById('directCancel').onclick=()=>{if(confirm('Cancel extraction?'))SirmaNative.cancel()};
 async function importOne(c){
-if(series.some(s=>s.ch?.some(ch=>ch.sourceUrl===c.url)))return;
+if(localStorage.getItem('oops-direct-import-'+c.id)==='1'||series.some(s=>s.ch?.some(ch=>ch.sourceUrl===c.url)))return;
 const pages=[];
 for(let i=0;i<c.pages.length;i++){
  const len=SirmaNative.pageLength(c.id,i),parts=[];
@@ -18,7 +18,7 @@ for(let i=0;i<c.pages.length;i++){
 if(!pages.length)throw Error('No pages to import');
 const group={name:c.title||'Chapter',sourceUrl:c.url,pages};
 const folder={name:c.title||'Imported chapter',ch:[group]};series.push(folder);sx=series.length-1;ch=folder.ch;
-try{await saveWorkspace();home();shut();toast('Saved '+pages.length+' pages')}catch(e){series.pop();for(const p of pages)URL.revokeObjectURL(p.src);throw e}
+try{await saveWorkspace();localStorage.setItem('oops-direct-import-'+c.id,'1');home();shut();toast('Saved '+pages.length+' pages')}catch(e){series.pop();for(const p of pages)URL.revokeObjectURL(p.src);throw e}
 }
 async function sync(){if(importing)return;importing=true;try{const all=JSON.parse(SirmaNative.chapters());for(const c of all)await importOne(c)}catch(e){console.error(e);toast('Import failed: '+e.message)}finally{importing=false}}
 window.__oopsDirectSync=sync;
