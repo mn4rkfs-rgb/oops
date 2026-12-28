@@ -13,7 +13,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - run: chmod +x gradlew
       - run: ./gradlew --no-daemon assembleDebug :engine:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
