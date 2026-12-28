@@ -575,113 +575,8 @@ function addSheet(t){target=t;sheet(`<h2>${t==='folder'?'Add images':'Add chapte
  <button class="btn o" id="directGo">Extract this chapter URL</button>
  <button class="btn o" id="go">Fetch range</button>`);
  $('#fi').onchange=e=>ingest([...e.target.files]);$('#fd').onchange=e=>ingest([...e.target.files]);
- $('#go').onclick=()=>{
-  const u=$('#u').value.trim(),from=Number($('#a').value),to=Number($('#b').value);
-  if(!u)return toast('Enter a URL');
-  if(!/^https?:\/\//i.test(u))return toast('Enter a valid HTTP(S) URL');
-  if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<from||to-from>80)return toast('Choose a valid range (maximum 81 chapters)');
-  if(!window.OopsNative||!OopsNative.fetchRange)return toast('Native extractor is unavailable. Update the app build.');
-  const id='fetch-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-  if(window.__extractPoll){toast('An extraction is already running');return}
-  const progress=document.createElement('div');
-  progress.style.cssText='position:fixed;top:12px;right:12px;z-index:99999;background:white;color:#222;border:1px solid #ddd;border-radius:18px;padding:12px;box-shadow:0 4px 18px #0002;display:flex;align-items:center;gap:10px';
-  progress.innerHTML='<div style="width:48px;height:48px;border:4px solid #ddd;border-top-color:#5865d8;border-radius:50%;display:grid;place-items:center"><b id="extractPct" style="font-size:12px">0%</b></div><span id="extractMsg">Starting…</span>';
-  document.body.appendChild(progress);
-  let polling=false,started=Date.now();
-  window.__extractPoll=setInterval(async()=>{
-    if(polling)return;
-    polling=true;
-    try{
-      const s=JSON.parse(OopsNative.extractionStatus());
-      if(s.id!==id){if(Date.now()-started>15000)throw Error('Extractor did not start');return}
-      progress.querySelector('#extractPct').textContent=s.percent+'%';
-      progress.querySelector('#extractMsg').textContent=s.message;
-      if(s.state==='error')throw Error(s.message);
-      if(s.state==='done'){
-        clearInterval(window.__extractPoll);window.__extractPoll=null;
-        let raw='';
-        for(let off=0;off<s.length;off+=32768)raw+=OopsNative.extractionChunk(id,off);
-        if(raw.length!==s.length)throw Error('Could not read the complete extraction result');
-        const result=JSON.parse(raw);
-        progress.querySelector('#extractMsg').textContent='Opening pages…';
-        await window.__oopsPending[id](result);
-        progress.remove();
-      }
-    }catch(e){
-      clearInterval(window.__extractPoll);window.__extractPoll=null;progress.remove();
-      $('#go').disabled=false;$('#go').textContent='Fetch range';toast(e.message||'Extraction failed');
-    }finally{polling=false}
-  },500);
-  window.__oopsPending[id]=async result=>{
-    $('#go').disabled=false;$('#go').textContent='Fetch range';
-    if(!result.ok){toast(result.error||'Could not extract this site');return}
-    const groups=[];
-    let committedTo=null,createdFolder=null;
-    try{
-      let rejected=Number(result.rejectedImages)||0;
-      for(const item of result.chapters||[]){
-        const pages=[];
-        for(const page of item.pages||[]){
-          try{
-            const blob=await (await fetch(page.dataUrl)).blob();
-            const src=URL.createObjectURL(blob);
-            try{
-              const im=await loadImg(src);
-              if(!im.naturalWidth||!im.naturalHeight)throw new Error('Image has no dimensions');
-              const p=mk(page.name||('Page '+(pages.length+1)),src);
-              p.w=im.naturalWidth;p.h=im.naturalHeight;
-              pages.push(p);
-            }catch(imageError){URL.revokeObjectURL(src);throw imageError}
-          }catch(imageError){rejected++;console.warn('Skipped unreadable extracted page',imageError)}
-        }
-        if(pages.length!==Number(item.pageCount))throw new Error('Incomplete chapter '+(item.name||'')+': could not open every extracted page. Retry.');
-        if(pages.length)groups.push({name:item.name||('Chapter '+(groups.length+1)),pages});
-      }
-      if(!groups.length){toast('No free chapter pages were found');return}
-      // Commit the import to the workspace model before reporting success.
-      if(target==='folder'){
-        const activeSeries=series[sx];
-        if(!activeSeries || !Array.isArray(activeSeries.ch)) throw new Error('The destination folder no longer exists. Reopen it and retry.');
-        committedTo=activeSeries;
-        activeSeries.ch.push(...groups);
-        ch=activeSeries.ch;
-        chap();
-        go('chap');
-      }else{
-        const folderName=(u.split('/').filter(Boolean).slice(-1)[0]||'Imported manhwa').replace(/[-_]+/g,' ');
-        const created={name:folderName,ch:groups};
-        createdFolder=created;
-        series.push(created);
-        sx=series.length-1;
-        ch=created.ch;
-        home();
-      }
-      shut();
-      // Wait for IndexedDB to finish writing chapter metadata and every image blob.
-      await saveWorkspace();
-      if(target==='folder') chap(); else home();
-      const pageCount=groups.reduce((sum,g)=>sum+g.pages.length,0);
-      if(!series[sx] || !Array.isArray(series[sx].ch)) throw new Error('Import was not committed to the chapter library.');
-      toast('Saved '+groups.length+' chapters · '+pageCount+' pages'+(rejected?' · skipped '+rejected:''));
-    }catch(err){
-      console.error(err);
-      // Roll back the in-memory import if durable storage failed; never leave dead blob URLs in the library.
-      if(createdFolder){
-        const index=series.indexOf(createdFolder);
-        if(index>=0)series.splice(index,1);
-        sx=Math.max(0,Math.min(sx,series.length-1));ch=series[sx]?.ch||[];home();
-      }else if(committedTo){
-        for(const group of groups){const index=committedTo.ch.indexOf(group);if(index>=0)committedTo.ch.splice(index,1)}
-        ch=series[sx]?.ch||[];chap();
-      }
-      for(const group of groups)for(const page of group.pages)URL.revokeObjectURL(page.src);
-      toast(err.message||'Could not save extracted pages');
-    }
-  };
-  $('#go').disabled=true;$('#go').textContent='Fetching…';
-  try{OopsNative.fetchRange(u,from,to,id)}catch(err){$('#go').disabled=false;$('#go').textContent='Fetch range';toast('Extractor error')}
-};
-}
+ $('#go').onclick=()=>oopsExtract(false);
+ $('#directGo').onclick=()=>oopsExtract(true);}
 $('#add1').onclick=newFolder;$('#add3').onclick=()=>addSheet('home');$('#add2').onclick=()=>addSheet('folder');
 const nat=(a,b)=>a.n.localeCompare(b.n,undefined,{numeric:true});
 function pageFrom(blob,name){const p=mk(name,URL.createObjectURL(blob));const im=new Image();im.onload=()=>{p.w=im.naturalWidth;p.h=im.naturalHeight;refresh()};im.src=p.src;return p}
@@ -809,6 +704,6 @@ $('#sp').oninput=e=>$('#sa').textContent=e.target.value;
 $('#sok').onclick=async()=>{const s=+$('#sp').value/100,A=await slice(p,0,s),B=await slice(p,s,1),n=p.n.replace(/\.\w+$/,'');ch[ci].pages.splice(pi,1,pageFrom(A,n+'_a.jpg'),pageFrom(B,n+'_b.jpg'));shut();toast('Split into 2 pages')}}
 restoreWorkspace().then(()=>{if(!series.length){sx=0;ch=[];home()}window.__oopsDirectSync?.()});
 </script>
-<script src="direct-integration.js"></script>
+<script src="engine-integration.js"></script>
 </body>
 </html>
