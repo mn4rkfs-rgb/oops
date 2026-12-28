@@ -10,8 +10,6 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false">
-        <service android:name=".DirectChapterService" android:exported="false" android:foregroundServiceType="dataSync" />
-        <service android:name=".ExtractionService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity
             android:name="com.oops.manhwaai.MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
