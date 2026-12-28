@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:usesCleartextTraffic="true"><activity android:name="com.oops.engine.HostActivity" android:exported="true"/></application></manifest>
