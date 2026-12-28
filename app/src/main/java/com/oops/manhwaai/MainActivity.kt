@@ -100,12 +100,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            oopsBridge = OopsBridge(this@MainActivity, this, readerWebView)
-            readerWebView.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    oopsBridge.onReaderPageFinished()
-                }
-            }
+            oopsBridge = OopsBridge(this@MainActivity, this)
             addJavascriptInterface(oopsBridge, "OopsNative")
             addJavascriptInterface(com.oops.engine.ExtractionBridge(applicationContext), "OopsEngine")
             loadUrl("file:///android_asset/oops-final.html")
