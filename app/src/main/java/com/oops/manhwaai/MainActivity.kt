@@ -17,7 +17,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 class MainActivity : ComponentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var webView: WebView
-    private lateinit var readerWebView: WebView
     private lateinit var oopsBridge: OopsBridge
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -48,19 +47,6 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
 
-        readerWebView = WebView(this).apply {
-            setBackgroundColor(Color.WHITE)
-            alpha = 0.01f
-            isClickable = false
-            isFocusable = false
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadsImagesAutomatically = true
-            settings.javaScriptCanOpenWindowsAutomatically = false
-            settings.setSupportMultipleWindows(false)
-            settings.blockNetworkLoads = false
-            webViewClient = WebViewClient()
-        }
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -106,10 +92,6 @@ class MainActivity : ComponentActivity() {
             loadUrl("file:///android_asset/oops-final.html")
         }
         val root = FrameLayout(this)
-        root.addView(readerWebView, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
         root.addView(webView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -134,10 +116,6 @@ class MainActivity : ComponentActivity() {
         if (::webView.isInitialized) {
             webView.stopLoading()
             if (::oopsBridge.isInitialized) oopsBridge.shutdown()
-            if (::readerWebView.isInitialized) {
-                readerWebView.stopLoading()
-                readerWebView.destroy()
-            }
             webView.removeJavascriptInterface("OopsNative")
             webView.removeJavascriptInterface("OopsEngine")
             webView.destroy()
