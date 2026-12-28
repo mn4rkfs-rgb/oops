@@ -1,0 +1,40 @@
+name: Engine v2.2 Android CI
+on:
+  push:
+    branches: [migration/engine-v22]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: chmod +x gradlew
+      - run: ./gradlew --no-daemon assembleDebug :engine:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oops-engine-v22-debug
+          path: app/build/outputs/apk/debug/*.apk
+  instrumented:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: chmod +x gradlew
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew --no-daemon :engine:connectedDebugAndroidTest
