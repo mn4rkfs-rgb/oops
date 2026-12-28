@@ -394,7 +394,6 @@ class OopsBridge(
     }
 
     private fun deliver(callbackId: String, payload: JSONObject) {
-        extractionResult?.let { it(payload); return }
         val safeId = JSONObject.quote(callbackId)
         webView.post {
             webView.evaluateJavascript(
