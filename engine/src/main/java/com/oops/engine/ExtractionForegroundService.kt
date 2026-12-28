@@ -81,7 +81,7 @@ class ExtractionForegroundService : Service() {
     val p = status.percent
     val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("cancel"), PendingIntent.FLAG_IMMUTABLE)
     return NotificationCompat.Builder(this, "oops").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("oops!")
-      .setContentText(p?.let { "$it%" } ?: "…" }.setProgress(100, p ?: 0, p == null).setOnlyAlertOnce(true).setOngoing(true)
+      .setContentText(p?.let { "$it%" } ?: "…").setProgress(100, p ?: 0, p == null).setOnlyAlertOnce(true).setOngoing(true)
       .addAction(0, "Cancel", stop).build()
   }
   override fun onDestroy() { cancelled = true; worker?.interrupt(); super.onDestroy() }
