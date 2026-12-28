@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             addJavascriptInterface(oopsBridge, "OopsNative")
-            addJavascriptInterface(DirectChapterBridge(applicationContext), "SirmaNative")
+            addJavascriptInterface(com.oops.engine.ExtractionBridge(applicationContext), "OopsEngine")
             loadUrl("file:///android_asset/oops-final.html")
         }
         val root = FrameLayout(this)
@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
                 readerWebView.destroy()
             }
             webView.removeJavascriptInterface("OopsNative")
+            webView.removeJavascriptInterface("OopsEngine")
             webView.destroy()
         }
         fileCallback?.onReceiveValue(null)
