@@ -13,8 +13,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: chmod +x gradlew
-      - run: ./gradlew --no-daemon assembleDebug :engine:assembleDebugAndroidTest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: gradle --no-daemon assembleDebug :engine:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: oops-engine-v22-debug
@@ -29,11 +31,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: chmod +x gradlew
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: ./gradlew --no-daemon :engine:connectedDebugAndroidTest
+          script: gradle --no-daemon :engine:connectedDebugAndroidTest
