@@ -33,7 +33,7 @@ class ChapterReader(private val c: Context) {
       }
     }
     try {
-      val json = JSONObject(result.get(180, TimeUnit.SECONDS))
+      val json = JSONObject(result.get(660, TimeUnit.SECONDS))
       check(!json.has("error")) { json.getString("error") }
       return json
     } catch (e: ExecutionException) { throw e.cause ?: e
